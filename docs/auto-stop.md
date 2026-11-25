@@ -43,6 +43,22 @@ civil-date algorithm, so log parsing does not depend on the machine timezone.
 
 The 2-hour window is a fixed constant in `src/autostop.c`.
 
+## Firmware write budget (real Dell backend only)
+
+BIOS attribute writes go to firmware NVRAM, so Auto Stop throttles them:
+
+- `CustomChargeStop` is written only when the computed target differs from the
+  last written value by **at least 5 percentage points**. A smaller difference
+  is ignored until it accumulates.
+- At most **4 writes per day** (local-day boundary from the epoch clock); the
+  counter resets at the start of the next day.
+- Every attempted write is logged to `activity.log` as an
+  `ev=BIOS_WRITE start=<start> stop=<stop> ok=<0|1>` line, including failures.
+- If the BIOS is already in `Custom` mode, the mode is not rewritten.
+
+The same budget applies to manual Level Stop changes. `src/write_policy.c`
+holds the pure decision logic and `tests/test_write_policy.c` verifies it.
+
 ## Known limitations
 
 - The prediction uses the *most frequent* hour, not a full distribution; a

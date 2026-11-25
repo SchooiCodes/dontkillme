@@ -7,18 +7,18 @@
 
 static void apply_decision(App *app, DknDecision d)
 {
-    if (d.action == DKN_ACT_INHIBIT) {
-        (void)dkn_controller_set_charge_enabled(app->controller, false);
-    } else if (d.action == DKN_ACT_ALLOW && !dkn_controller_supported(app->controller)) {
-        /* Dell hardware resumes by itself at CustomChargeStart; notify mode does not. */
-        if (!dkn_controller_charge_enabled(app->controller)) {
-            (void)dkn_controller_set_charge_enabled(app->controller, true);
-        }
-    }
     /* DKN_ACT_RESTORE is applied once by the restore policy in dkn_app_refresh. */
+    /* With real hardware the BIOS enforces the written thresholds itself. */
 
     /* The notify-only backend cannot change hardware, so it instructs the user. */
     if (!dkn_controller_supported(app->controller)) {
+        if (d.action == DKN_ACT_INHIBIT) {
+            (void)dkn_controller_set_charge_enabled(app->controller, false);
+        } else if (d.action == DKN_ACT_ALLOW &&
+                   !dkn_controller_charge_enabled(app->controller)) {
+            (void)dkn_controller_set_charge_enabled(app->controller, true);
+        }
+
         if (d.notify_unplug) {
             dkn_tray_balloon(app, L"Unplug now",
                              L"Charge reached the stop level. Unplug to protect the battery.");
@@ -82,10 +82,6 @@ void dkn_app_refresh(App *app)
     dkn_time_now(&app->now);
     log_usage(app);
 
-    /* Keep the hardware thresholds in sync with the tray settings. */
-    (void)dkn_controller_set_thresholds(app->controller, app->settings.stop_pct,
-                                        app->settings.start_pct);
-
     pred.ready = false;
     pred.unplug_within_2h = false;
     if (app->settings.autostop_on) {
@@ -93,6 +89,26 @@ void dkn_app_refresh(App *app)
     }
 
     d = dkn_policy_eval(&app->policy, &app->settings, &app->battery, &pred);
+
+    /* A real backend only writes firmware when the computed target is worth it. */
+    if (dkn_controller_supported(app->controller)) {
+        long long day = dkn_time_epoch(&app->now) / 86400LL;
+        int target = app->settings.autostop_on ? d.cap_pct : app->settings.stop_pct;
+
+        if (dkn_stop_write_should(&app->stop_write, target, day)) {
+            bool ok = dkn_controller_set_thresholds(app->controller, target,
+                                                     app->settings.start_pct) &&
+                      dkn_controller_set_charge_enabled(app->controller, false);
+            if (ok) {
+                dkn_stop_write_mark(&app->stop_write, target, day);
+            }
+            if (app->log_path[0] != L'\0') {
+                (void)dkn_autostop_log_write(app->log_path, &app->now, app->settings.start_pct,
+                                             target, ok);
+            }
+        }
+    }
+
     apply_decision(app, d);
     dkn_tray_update_tip(app);
 }

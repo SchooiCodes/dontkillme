@@ -27,6 +27,9 @@ time_t dkn_time_epoch(const DknTime *t);
 bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac,
                       const char *event);
 
+/* Record one firmware threshold write (event BIOS_WRITE). */
+bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int start, int stop, bool ok);
+
 /* Rebuild the histogram from the log; returns false when the file is absent. */
 bool dkn_hist_load(DknHist *h, const wchar_t *path);
 

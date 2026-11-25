@@ -644,8 +644,11 @@ static bool apply_limits(void)
             backup.stop = current.stop_pct;
             write_backup(&backup);
         }
-        ok = write_thresholds(&w, current.start_pct, start, current.stop_pct, stop) &&
-             wmi_set_attr(&w, DKM_MODE_ATTR, L"Custom");
+        ok = write_thresholds(&w, current.start_pct, start, current.stop_pct, stop);
+        /* Avoid a needless NVRAM write when the BIOS is already in Custom mode. */
+        if (ok && strcmp(current.mode, "Custom") != 0) {
+            ok = wmi_set_attr(&w, DKM_MODE_ATTR, L"Custom");
+        }
         if (ok) {
             ok = verify_state(&w, start, stop, L"Custom");
         }

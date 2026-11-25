@@ -197,6 +197,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     g_restore_on_exit = app.settings.restore_on_exit;
     dkn_restore_policy_init(&app.restore_policy, app.settings.global_on);
     dkn_policy_init(&app.policy);
+    dkn_stop_write_init(&app.stop_write);
     dkn_hist_init(&app.hist);
     app.last_sample_epoch = 0;
     app.have_last_ac = false;

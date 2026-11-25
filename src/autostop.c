@@ -84,6 +84,19 @@ bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac, c
     return fclose(f) == 0;
 }
 
+bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int start, int stop, bool ok)
+{
+    FILE *f = _wfopen(path, L"a");
+    if (f == NULL) {
+        return false;
+    }
+    (void)fprintf(f, "%04d-%02d-%02dT%02d:%02d:%02d pct=%d ac=1 ev=BIOS_WRITE "
+                     "start=%d stop=%d ok=%d\n",
+                  t->year, t->mon, t->day, t->hour, t->min, t->sec, stop, start, stop,
+                  ok ? 1 : 0);
+    return fclose(f) == 0;
+}
+
 bool dkn_hist_load(DknHist *h, const wchar_t *path)
 {
     FILE *f;

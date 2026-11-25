@@ -17,6 +17,7 @@ add_executable(DontKillMe WIN32
     src/battery.c
     src/policy.c
     src/restore_policy.c
+    src/write_policy.c
     src/autostop.c
     src/model.c
     src/backends/controller.c
@@ -57,6 +58,7 @@ function(add_dkm_test name)
 endfunction()
 
 add_dkm_test(test_policy tests/test_policy.c src/policy.c src/model.c)
+add_dkm_test(test_write_policy tests/test_write_policy.c src/write_policy.c)
 add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
 add_dkm_test(test_settings tests/test_settings.c src/settings.c src/model.c)
 add_dkm_test(test_restore
