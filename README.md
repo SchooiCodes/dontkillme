@@ -6,10 +6,12 @@ Win32 API only — no C++, no frameworks, no external libraries, no network
 access.
 
 > **Important:** Windows has no standard API to stop battery charging. This
-> build uses a **notify-only backend**: it monitors battery state and shows a
-> tray balloon asking you to unplug or replug. It does **not** electronically
-> stop charging. No vendor charge-control interface is implemented because no
-> brand/model or documented interface was provided. See [docs/backends.md](docs/backends.md).
+> build adds a **Dell WMI backend** for the Inspiron 15 3520 using Dell's
+> documented BIOS attribute interface, but it has **not been verified on real
+> hardware**. `detect()` fails closed when the attributes are absent, in which
+> case the app falls back to the fully working **notify-only backend** (tray
+> balloons asking you to unplug/replug). See [docs/backends.md](docs/backends.md)
+> and the [manual test checklist](docs/manual-test-checklist.md).
 
 ## Features
 
@@ -28,6 +30,11 @@ access.
   `%APPDATA%\DontKillMe\activity.log`.
 - The tray tooltip shows battery percentage, AC state, all toggles, and the
   active backend.
+- CLI: `DontKillMe.exe --probe` prints backend detection and the current charge
+  limit without changing anything; `DontKillMe.exe --uninstall` restores the
+  saved original limit and removes local config/log files.
+- The original BIOS limit is saved before the first write and restored on
+  Global Off, exit, an unhandled exception, and `--uninstall`.
 
 ## Build
 
@@ -61,7 +68,7 @@ generator; MSVC builds use `/W4`.
 tests\run_tests.bat
 ```
 
-This builds and runs three harnesses:
+This builds and runs four harnesses:
 
 - `test_policy` prints a decision table for simulated (percent, AC, time)
   sequences and asserts thresholds, hysteresis, Auto Stop decisions and
@@ -69,6 +76,8 @@ This builds and runs three harnesses:
 - `test_autostop` builds weekday/hour histograms from simulated unplug events
   and from a real log file, then checks predictions and the warm-up fallback.
 - `test_settings` verifies `config.ini` round-trip and Y &lt; X enforcement.
+- `test_restore` simulates the restore-on-Global-Off and restore-on-exit paths
+  with a mock backend (no hardware).
 
 Example policy output:
 
@@ -86,17 +95,24 @@ global off at 95                95   AC  2:08   100 RESTORE  global off
 
 | Hardware | Charge control | Behaviour |
 | --- | --- | --- |
+| Dell Inspiron 15 3520 | Dell BIOS WMI (documented, **unverified**) | Writes `CustomChargeStart`/`CustomChargeStop`, verifies by reading back, restores on exit |
 | Any Windows 10/11 laptop | none (notify-only) | Fully working monitoring and tray balloons |
-| Specific ASUS / Lenovo / Dell models | none | Vendor stub only; not implemented, not verified |
 
-The vendor stub exists as a clearly marked TODO. No IOCTL codes, ACPI methods
-or registry keys have been guessed. Real support requires manufacturer
-documentation for a specific model — see [docs/backends.md](docs/backends.md).
+The Dell backend is grounded in Dell's documented BIOS WMI interface, but no
+source confirms that this specific BIOS exposes the attributes and no real
+hardware was available for verification. `detect()` checks for the manufacturer,
+the three attributes and the `SetAttribute` method before it is selected.
+No IOCTL codes, ACPI methods or registry charge keys were invented — see
+[docs/backends.md](docs/backends.md).
 
 ## Limitations
 
-- Real charge inhibition is **untested and unimplemented**. The app cannot
-  force a laptop to stop drawing power from the adapter.
+- Real charge inhibition is **untested on hardware**. The Dell backend writes
+  only through the documented BIOS WMI interface and verifies each write, but
+  its effect on this model has not been observed.
+- A forced process kill (`TerminateProcess`) cannot be intercepted; the backup
+  in `config.ini` plus `--uninstall` is the recovery path.
+- A BIOS administrator password is not supported; writes fail closed.
 - Battery readings depend on `GetSystemPowerStatus`; if Windows reports an
   unknown level, the app holds off acting.
 - Auto Stop needs 7 or more unplug events spanning at least 7 days before it
@@ -117,9 +133,12 @@ Where the brief was ambiguous, the simplest option was chosen:
 4. **Auto Stop warm-up** requires at least 7 unplug events over at least 7 days.
 5. **A hidden top-level window** is used (instead of a message-only window) so
    `WM_POWERBROADCAST` is received on AC changes.
-6. **Vendor backend stub** remains inert because the brief's brand/model is a
-   placeholder and no documented interface exists here.
-7. **Presets** are used for percentages instead of a numeric input control.
+6. **Dell thresholds are clamped** to Dell's documented 50–95 (start) and
+   55–100 (stop) ranges, on top of the hard 20–100 rule; the app's default 15%
+   start therefore becomes 50 on Dell hardware.
+7. **With a real backend installed**, the BIOS handles Level Start/Stop
+   hysteresis itself, so the app does not toggle modes on every sample.
+8. **Presets** are used for percentages instead of a numeric input control.
 
 ## Layout
 
@@ -127,7 +146,7 @@ Where the brief was ambiguous, the simplest option was chosen:
 src/              app, tray, settings, battery, policy, autostop
 src/backends/     backend interface, controller, null backend, vendor stub
 tests/            hardware-free logic tests
-docs/             auto-stop.md, backends.md
+docs/             auto-stop.md, backends.md, manual-test-checklist.md
 ```
 
 ## License

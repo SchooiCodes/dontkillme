@@ -4,6 +4,25 @@ All notable changes to this project are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-11-25
+
+### Added
+
+- Dell Inspiron 15 3520 backend using Dell's documented BIOS WMI attributes,
+  with read-only detection, threshold validation, write read-back verification
+  and a fallback to notify-only.
+- `--probe` read-only CLI and `--uninstall` restore-and-clean CLI.
+- Save-and-restore of the original charge limit on Global Off, normal exit,
+  unhandled exception and uninstall.
+- Wide (Unicode) Win32 APIs for settings, logging and the tray UI.
+- `test_restore` hardware-free harness for the restore paths.
+- `docs/manual-test-checklist.md` for verification on real hardware.
+
+### Notes
+
+- The Dell backend has **not** been tested on real hardware. See
+  [docs/backends.md](docs/backends.md) for the sources and the fail-closed design.
+
 ## [0.1.0] - 2026-11-25
 
 ### Added
