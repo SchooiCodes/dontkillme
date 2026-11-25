@@ -1,0 +1,34 @@
+@echo off
+setlocal EnableExtensions
+
+set "CC=gcc"
+where gcc >nul 2>nul
+if errorlevel 1 (
+    if exist "%USERPROFILE%\scoop\apps\mingw\current\bin\gcc.exe" (
+        set "CC=%USERPROFILE%\scoop\apps\mingw\current\bin\gcc.exe"
+    )
+)
+
+%CC% --version >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: gcc not found.
+    exit /b 1
+)
+
+set "FLAGS=-std=c11 -Wall -Wextra -Wpedantic -D_WIN32_WINNT=0x0600 -DWIN32_LEAN_AND_MEAN"
+
+%CC% %FLAGS% -o test_policy.exe tests\test_policy.c src\policy.c src\model.c
+if errorlevel 1 exit /b 1
+%CC% %FLAGS% -o test_autostop.exe tests\test_autostop.c src\autostop.c src\model.c
+if errorlevel 1 exit /b 1
+%CC% %FLAGS% -o test_settings.exe tests\test_settings.c src\settings.c src\model.c
+if errorlevel 1 exit /b 1
+
+test_policy.exe
+if errorlevel 1 exit /b 1
+test_autostop.exe
+if errorlevel 1 exit /b 1
+test_settings.exe
+if errorlevel 1 exit /b 1
+
+echo ALL TESTS PASSED

@@ -12,6 +12,7 @@ add_executable(DontKillMe WIN32
     src/settings.c
     src/battery.c
     src/policy.c
+    src/autostop.c
     src/model.c
     src/backends/controller.c
     src/backends/null_backend.c
@@ -31,3 +32,24 @@ else()
 endif()
 
 target_link_libraries(DontKillMe PRIVATE user32 shell32 advapi32)
+
+enable_testing()
+
+function(add_dkm_test name)
+    add_executable(${name} ${ARGN})
+    target_compile_definitions(${name} PRIVATE
+        _WIN32_WINNT=0x0600
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+    )
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /W4)
+    else()
+        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+add_dkm_test(test_policy tests/test_policy.c src/policy.c src/model.c)
+add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
+add_dkm_test(test_settings tests/test_settings.c src/settings.c src/model.c)

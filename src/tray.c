@@ -78,6 +78,7 @@ static void show_context_menu(HWND hwnd, App *app)
         AppendMenuA(menu, MF_POPUP | MF_STRING, (UINT_PTR)start_sub, "Level Start percent");
     }
 
+    append_menu(menu, app->settings.autostop_on, IDM_AUTOSTOP, "Auto Stop: On/Off");
     AppendMenuA(menu, MF_SEPARATOR, 0u, NULL);
     append_menu(menu, false, IDM_EXIT, "Exit");
 
@@ -139,6 +140,12 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 break;
             case IDM_START_ENABLE:
                 app->settings.start_enabled = !app->settings.start_enabled;
+                dkn_settings_save(&app->settings);
+                dkn_tray_update_tip(app);
+                dkn_app_refresh(app);
+                break;
+            case IDM_AUTOSTOP:
+                app->settings.autostop_on = !app->settings.autostop_on;
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);
                 dkn_app_refresh(app);
@@ -248,10 +255,12 @@ void dkn_tray_update_tip(struct App *app)
     ac_text = battery_text;
 
     (void)snprintf(app->nid.szTip, sizeof(app->nid.szTip),
-                   "Don't Kill Me\nGlobal:%s Stop:%s %d%%\nStart:%s %d%%\nBattery:%s\nBackend:%s",
+                   "Don't Kill Me\nGlobal:%s Stop:%s %d%%\nStart:%s %d%% Auto:%s\n"
+                   "Battery:%s\nBackend:%s",
                    app->settings.global_on ? "On" : "Off",
                    app->settings.stop_enabled ? "On" : "Off", app->settings.stop_pct,
-                   app->settings.start_enabled ? "On" : "Off", app->settings.start_pct, ac_text,
+                   app->settings.start_enabled ? "On" : "Off", app->settings.start_pct,
+                   app->settings.autostop_on ? "On" : "Off", ac_text,
                    dkn_controller_name(app->controller));
     app->nid.uFlags = NIF_TIP;
     (void)Shell_NotifyIconA(NIM_MODIFY, &app->nid);

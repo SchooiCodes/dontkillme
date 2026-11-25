@@ -14,13 +14,15 @@ static int check(bool cond, const char *label)
 
 int main(void)
 {
+    DknSettings original;
     DknSettings a;
     DknSettings b;
     int failures = 0;
 
     printf("Settings persistence test\n");
 
-    dkn_settings_load(&a);
+    dkn_settings_load(&original);
+    a = original;
     a.global_on = false;
     a.stop_enabled = false;
     a.stop_pct = 90;
@@ -46,14 +48,8 @@ int main(void)
     failures += check(b.start_pct < b.stop_pct, "start_pct forced below stop_pct");
     failures += check(b.start_pct == 49, "start_pct clamped to 49");
 
-    /* Leave the machine in a clean default state. */
-    b.global_on = true;
-    b.stop_enabled = true;
-    b.stop_pct = 85;
-    b.start_enabled = true;
-    b.start_pct = 15;
-    b.autostop_on = false;
-    dkn_settings_save(&b);
+    /* Restore whatever the user had before the test. */
+    dkn_settings_save(&original);
 
     printf("RESULT: %s (%d failure(s))\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;

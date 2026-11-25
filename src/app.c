@@ -27,14 +27,40 @@ static void apply_decision(App *app, DknDecision d)
     }
 }
 
+static void log_usage(App *app)
+{
+    time_t now_epoch = dkn_time_epoch(&app->now);
+
+    /* The 60 s timer drives samples; power broadcasts must not inflate the log. */
+    if (app->last_sample_epoch == 0 || now_epoch - app->last_sample_epoch >= 60) {
+        if (app->log_path[0] != '\0') {
+            (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
+                                   app->battery.ac, "SAMPLE");
+        }
+        app->last_sample_epoch = now_epoch;
+    }
+
+    if (app->have_last_ac && app->battery.ac != app->last_ac) {
+        const char *event = app->battery.ac ? "PLUG" : "UNPLUG";
+        if (app->log_path[0] != '\0') {
+            (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
+                                   app->battery.ac, event);
+        }
+        if (!app->battery.ac) {
+            dkn_hist_add_unplug(&app->hist, &app->now);
+        }
+    }
+
+    if (app->battery.valid) {
+        app->last_ac = app->battery.ac;
+        app->have_last_ac = true;
+    }
+}
+
 void dkn_app_refresh(App *app)
 {
     DknPrediction pred;
     DknDecision d;
-
-    /* Auto Stop is wired in a later milestone; until then no prediction is available. */
-    pred.ready = false;
-    pred.unplug_within_2h = false;
 
     if (!dkn_battery_read(&app->battery)) {
         app->battery.valid = false;
@@ -42,6 +68,13 @@ void dkn_app_refresh(App *app)
         app->battery.percent = 0;
     }
     dkn_time_now(&app->now);
+    log_usage(app);
+
+    pred.ready = false;
+    pred.unplug_within_2h = false;
+    if (app->settings.autostop_on) {
+        (void)dkn_autostop_predict(&app->hist, &app->now, &pred);
+    }
 
     d = dkn_policy_eval(&app->policy, &app->settings, &app->battery, &pred);
     apply_decision(app, d);

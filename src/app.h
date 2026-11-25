@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include "autostop.h"
 #include "backends/controller.h"
 #include "battery.h"
 #include "model.h"
@@ -20,6 +21,11 @@ typedef struct App {
     DknPolicy policy;
     DknController *controller;
     bool have_battery;
+    DknHist hist;
+    char log_path[MAX_PATH];
+    time_t last_sample_epoch;
+    bool last_ac;
+    bool have_last_ac;
 } App;
 
 #define DKN_SAMPLE_TIMER_ID 1u

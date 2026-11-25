@@ -36,6 +36,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
 
     dkn_settings_load(&app.settings);
     dkn_policy_init(&app.policy);
+    dkn_hist_init(&app.hist);
+    app.last_sample_epoch = 0;
+    app.have_last_ac = false;
+    if (dkn_data_path(app.log_path, sizeof(app.log_path), "activity.log")) {
+        (void)dkn_hist_load(&app.hist, app.log_path);
+    } else {
+        app.log_path[0] = '\0';
+    }
 
     if (!dkn_tray_init(hInst, &app)) {
         dkn_controller_destroy(app.controller);

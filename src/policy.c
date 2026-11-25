@@ -52,21 +52,22 @@ DknDecision dkn_policy_eval(DknPolicy *p, const DknSettings *s, const DknBattery
     }
     d.cap_pct = cap;
 
-    if (b->percent >= cap) {
+    /* cap == 100 means "no limit": never inhibit, and resume a held charge. */
+    if (cap < 100 && b->percent >= cap) {
         if (!p->inhibited) {
             p->inhibited = true;
             d.action = DKN_ACT_INHIBIT;
             d.notify_unplug = true;
         }
-    } else if (p->inhibited && s->start_enabled && b->percent <= s->start_pct) {
-        p->inhibited = false;
-        d.action = DKN_ACT_ALLOW;
-        d.notify_plug = true;
-    } else if (p->inhibited && !s->start_enabled) {
-        /* Level Start off: resume as soon as charge drops below the cap. */
-        p->inhibited = false;
-        d.action = DKN_ACT_ALLOW;
-        d.notify_plug = true;
+    } else if (p->inhibited && b->percent < cap) {
+        bool resume = (s->start_enabled && b->percent <= s->start_pct) || !s->start_enabled ||
+                      cap >= 100;
+        if (resume) {
+            p->inhibited = false;
+            d.action = DKN_ACT_ALLOW;
+            d.notify_plug = true;
+        }
+        /* Otherwise hold: hysteresis between Level Start and Level Stop. */
     }
 
     return d;

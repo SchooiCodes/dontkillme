@@ -1,0 +1,66 @@
+﻿Don't Kill Me - policy decision harness
+
+== Level Stop + Level Start ==
+step                           pct   AC    time   cap action   reason
+---------------------------- ----- ---- ------- ----- -------- ------
+plug in at 80                   80   AC  1:08    85 NONE     level stop
+reach stop 85                   85   AC  1:09    85 INHIBIT  level stop [notify:unplug]
+still full at 86                86   AC  1:10    85 NONE     level stop
+drain to 20                     20   AC  1:11    85 NONE     level stop
+reach start 15                  15   AC  1:12    85 ALLOW    level stop [notify:plug]
+back to stop 85                 85   AC  1:13    85 INHIBIT  level stop [notify:unplug]
+
+== Global Off disables all actions ==
+step                           pct   AC    time   cap action   reason
+---------------------------- ----- ---- ------- ----- -------- ------
+global off at 95                95   AC  2:08   100 RESTORE  global off
+global off at 10                10   AC  2:09   100 RESTORE  global off
+global off on battery           50  BAT  2:10   100 RESTORE  global off
+
+== Auto Stop prediction ==
+step                           pct   AC    time   cap action   reason
+---------------------------- ----- ---- ------- ----- -------- ------
+unplug soon at 90               90   AC  1:08   100 NONE     autostop: unplug soon
+far off at 90                   90   AC  1:12    85 INHIBIT  autostop: hold at stop [notify:unplug]
+far off at 84                   84   AC  1:13    85 NONE     autostop: hold at stop
+unplug soon at 84               84   AC  1:14   100 ALLOW    autostop: unplug soon [notify:plug]
+unplug soon at 100             100   AC  1:15   100 NONE     autostop: unplug soon
+far off at 100                 100   AC  1:16    85 INHIBIT  autostop: hold at stop [notify:unplug]
+
+== Auto Stop with Level Stop off ==
+step                           pct   AC    time   cap action   reason
+---------------------------- ----- ---- ------- ----- -------- ------
+<7 days, 80 pct                 80   AC  3:08    80 INHIBIT  autostop: default 80 [notify:unplug]
+<7 days, 79 pct                 79   AC  3:09    80 ALLOW    autostop: default 80 [notify:plug]
+unplug soon, 90 pct             90   AC  3:10   100 NONE     autostop: unplug soon
+
+RESULT: PASS (0 failure(s))
+Don't Kill Me - Auto Stop harness
+
+== Weekday/hour histogram prediction ==
+  histogram bins match simulated events          PASS
+  Monday 06:00 -> unplug within 2h               PASS
+  Monday 09:00 -> unplug far off                 PASS
+  Tuesday 15:00 -> Tuesday mode applies          PASS
+  empty weekday falls back to global mode        PASS
+
+== Insufficient history ==
+  fewer than 7 unplugs -> not ready              PASS
+
+== Log file round-trip ==
+  histogram loaded from log                      PASS
+  SAMPLE lines ignored, 8 UNPLUG lines counted   PASS
+  logged history predicts Monday unplug          PASS
+
+RESULT: PASS (0 failure(s))
+Settings persistence test
+  global_on persisted                PASS
+  stop_enabled persisted             PASS
+  stop_pct persisted                 PASS
+  start_enabled persisted            PASS
+  start_pct persisted                PASS
+  autostop_on persisted              PASS
+  start_pct forced below stop_pct    PASS
+  start_pct clamped to 49            PASS
+RESULT: PASS (0 failure(s))
+ALL TESTS PASSED
