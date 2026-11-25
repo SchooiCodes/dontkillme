@@ -1,15 +1,19 @@
 cmake_minimum_required(VERSION 3.16)
-project(DontKillMe VERSION 0.1.0 LANGUAGES C)
+project(DontKillMe VERSION 0.2.0 LANGUAGES C RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+
+# windres resolves the manifest path relative to the build directory.
+set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_executable(DontKillMe WIN32
     src/main.c
     src/app.c
     src/tray.c
     src/settings.c
+    src/autostart.c
     src/battery.c
     src/policy.c
     src/restore_policy.c
@@ -18,6 +22,7 @@ add_executable(DontKillMe WIN32
     src/backends/controller.c
     src/backends/null_backend.c
     src/backends/dell_wmi_backend.c
+    src/app.rc
 )
 
 target_compile_definitions(DontKillMe PRIVATE

@@ -5,6 +5,7 @@
 
 #include "tray.h"
 #include "app.h"
+#include "autostart.h"
 #include "settings.h"
 
 #define WM_TRAY_ICON (WM_APP + 1)
@@ -16,6 +17,8 @@ enum {
     IDM_STOP_ENABLE = 2,
     IDM_START_ENABLE = 3,
     IDM_AUTOSTOP = 4,
+    IDM_AUTOSTART = 5,
+    IDM_RESTORE_ON_EXIT = 6,
     IDM_STOP_PCT_FIRST = 10,
     IDM_START_PCT_FIRST = 30,
     IDM_EXIT = 99
@@ -79,6 +82,7 @@ static void show_context_menu(HWND hwnd, App *app)
     }
 
     append_menu(menu, app->settings.autostop_on, IDM_AUTOSTOP, L"Auto Stop: On/Off");
+    append_menu(menu, dkn_autostart_is_enabled(), IDM_AUTOSTART, L"Start with Windows");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     append_menu(menu, false, IDM_EXIT, L"Exit");
 
@@ -149,6 +153,12 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);
                 dkn_app_refresh(app);
+                break;
+            case IDM_AUTOSTART:
+                if (!dkn_autostart_set(!dkn_autostart_is_enabled())) {
+                    dkn_tray_balloon(app, L"Start with Windows failed",
+                                     L"Could not create or delete the logon task.");
+                }
                 break;
             case IDM_EXIT:
                 PostQuitMessage(0);

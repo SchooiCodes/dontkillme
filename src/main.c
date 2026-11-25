@@ -5,6 +5,7 @@
 #include <shellapi.h>
 
 #include "app.h"
+#include "autostart.h"
 #include "backends/controller.h"
 #include "settings.h"
 #include "tray.h"
@@ -25,7 +26,7 @@ static void attach_console(void)
         (void)AllocConsole();
     }
     (void)freopen("CONOUT$", "w", stdout);
-    (void)freopen("CONERR$", "w", stderr);
+    (void)freopen("CONOUT$", "w", stderr);
 }
 
 /* Read-only diagnostic. Calls detect() but never SetAttribute or any write. */
@@ -82,6 +83,8 @@ static int run_uninstall(void)
     if (dkn_data_path(log, MAX_PATH, L"activity.log")) {
         (void)DeleteFileW(log);
     }
+    printf("Logon task removal: %s\n",
+           dkn_autostart_set(false) ? "OK" : "not present or failed");
     printf("Removed local config.ini and activity.log\n");
     return 0;
 }
