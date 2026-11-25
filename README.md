@@ -30,10 +30,14 @@ access.
   `%APPDATA%\DontKillMe\activity.log`.
 - The tray tooltip shows battery percentage, AC state, all toggles, and the
   active backend.
-- CLI: `DontKillMe.exe --probe` prints backend detection and the current charge
-  limit without changing anything; `--restore` restores the saved original
-  limit; `--uninstall` restores it and removes local config/log files and the
-  logon task.
+- CLI: `--probe` prints backend detection and the current limit (read-only);
+  `--apply <start> <stop>` validates, writes and verifies thresholds;
+  `--restore` restores the saved original; `--uninstall` restores, removes the
+  logon task and deletes local config/log files.
+- Optional `Start with Windows` tray item creates an ONLOGON Task Scheduler
+  task with highest privileges (off by default; removed by `--uninstall`).
+- Auto Stop throttles firmware writes: at least 5 stop-points of change, at most
+  4 writes per day, each logged as `ev=BIOS_WRITE`.
 - The original BIOS limit is saved before the first write and restored on
   Global Off, `--restore` and `--uninstall`. **Exit does not restore** by
   default because the BIOS keeps enforcing the limit; the optional tray item

@@ -1,108 +1,105 @@
 # Manual test checklist (real Dell hardware)
 
-**Do not run the write tests unless you are comfortable changing a BIOS battery
-setting.** Run these on the target Dell Inspiron 15 3520, logged in as a user
-with administrator rights. Every step has a read-only check first. If any
-read-only check fails, stop: the app will use the notify-only backend instead.
+**Do not run the write steps unless you are comfortable changing a BIOS battery
+setting.** The exe has a `requireAdministrator` manifest, so every launch shows
+a UAC prompt. Run the four steps below **in this exact order** from an elevated
+shell on the Inspiron 15 3520. Steps 1 and 4 write to firmware NVRAM.
 
-## 0. Before you start
+Baseline confirmed on this model: `PrimaryBattChargeCfg = Custom`,
+`CustomChargeStart = 75` (range 50–95), `CustomChargeStop = 100` (range 55–100).
 
-- Plug in AC power. Let the battery settle somewhere between 30% and 70%.
-- Install Dell Command | Monitor or Dell Power Manager so the BIOS WMI provider
-  is present. The provider lives in `root\dcim\sysman\biosattributes`.
-- If a BIOS administrator password is set, note it: this build does **not**
-  supply a password to `SetAttribute`, so writes will fail closed.
-- Note the current values (read-only), in an elevated PowerShell:
+## Read-only confirmation command (use throughout)
 
-  ```powershell
-  Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName IntegerAttribute |
-    Where-Object AttributeName -in 'CustomChargeStart','CustomChargeStop' |
-    Select-Object AttributeName,CurrentValue,LowerBound,UpperBound
-  Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName EnumerationAttribute |
-    Where-Object AttributeName -eq 'PrimaryBattChargeCfg' |
-    Select-Object AttributeName,CurrentValue
-  ```
+```powershell
+Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName EnumerationAttribute |
+  Where-Object AttributeName -eq 'PrimaryBattChargeCfg' |
+  Select-Object AttributeName,CurrentValue
 
-## 1. Probe (changes nothing)
+Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName IntegerAttribute |
+  Where-Object AttributeName -in 'CustomChargeStart','CustomChargeStop' |
+  Select-Object AttributeName,CurrentValue,LowerBound,UpperBound
+```
+
+## Step 1 — probe (read-only)
 
 ```
 DontKillMe.exe --probe
 ```
 
-Expected on this model:
+Expected:
 
 ```
-Dell WMI (BIOS attributes)  detect=YES  mode=... start=... stop=...
+dell detail: manufacturer=[Dell Inc.] coinit=0x0 create=0x0 connect=0x0 blanket=0x0
+             connected=1 set_method=1 mode=1[Custom] start=1[75] stop=1[100]
+Dell WMI (BIOS attributes)  detect=YES  mode=Custom start=75% stop=100%
 Notify-only                 detect=YES  interface present
 Selected backend: Dell WMI (BIOS attributes)
-Current charge limit: mode=... start=... stop=...
+Current charge limit: mode=Custom start=75% stop=100%
 ```
 
-If `detect=NO` for Dell, the interface is not exposed on this BIOS. Stop here:
-hardware control is unavailable and the tray will show `Backend: Notify-only`.
+If `detect=NO`, stop: no write will be attempted. Run the read-only confirmation
+command and compare with the baseline above.
 
-## 2. First write and backup
+## Step 2 — apply a test limit (writes firmware)
 
-1. Start the app and set **Level Stop** to 85% and **Level Start** to 50%.
-   (Dell's documented minimum start is 50%; the app clamps lower values up.)
-2. Check that `%APPDATA%\DontKillMe\config.ini` now contains:
+```
+DontKillMe.exe --apply 70 80
+```
 
-   ```ini
-   [DellBackup]
-   Saved=1
-   Mode=<the mode from step 0>
-   Start=<the start from step 0>
-   Stop=<the stop from step 0>
-   ```
+Expected output: `Before:` shows 75/100, `After:` shows 70/80, and
+`RESULT: OK (verified by read-back)`.
 
-3. Re-run the read-only PowerShell commands from step 0. Expected: mode
-   `Custom`, start 50, stop 85. A mismatch means the write failed; the app
-   writes a diagnostic to DebugView and stderr and falls back to notify-only.
+Before this write, the app saves the original values to
+`%APPDATA%\DontKillMe\config.ini`:
 
-## 3. Charge behaviour (hours)
+```ini
+[DellBackup]
+Saved=1
+Mode=Custom
+Start=75
+Stop=100
+```
 
-1. Leave AC plugged in. The battery should charge to about 85% and hold.
-2. Let it discharge below 50%. Charging should resume automatically (the Dell
-   BIOS enforces `CustomChargeStart`; the app does not toggle modes here).
-3. If the battery sits at a value below the stop threshold and never charges,
-   check the tooltip's backend name and re-run `--probe`.
+Invalid ranges are rejected before any write; try `--apply 10 90` first if you
+want to confirm the validation path (nothing is written).
 
-## 4. Restore paths
+If a BIOS administrator password blocks the write, the tool prints a clear
+"BIOS write denied (status 3)" message and exits without changing anything.
 
-For each of these, run the PowerShell read-only commands afterwards and confirm
-the values match step 0:
+## Step 3 — confirm outside the app
 
-- **Global Off:** right-click the tray icon, choose `Global On/Off`. The original
-  mode and thresholds should be restored once. Turning it back on re-applies the
-  limit on the next 60 s tick.
-- **Exit (default):** choose `Exit` from the tray menu. The Custom mode and
-  thresholds should remain in place — the BIOS keeps enforcing them. This is
-  expected, not a failure.
-- **Exit (opt-in):** tick `Restore BIOS limit on exit`, then exit. Original
-  values should be restored. Untick it afterwards if you want normal behaviour.
-- **Crash:** the unhandled-exception filter restores only when
-  `Restore BIOS limit on exit` is ticked. Deliberately crashing an app is not
-  recommended. A forced `Task Manager → End task` ( TerminateProcess )
-  **cannot** be intercepted by any application; use `DontKillMe.exe --restore`
-  to restore from the saved backup.
-- **`--restore`:** run `DontKillMe.exe --restore` from an elevated shell; it
-  prints the values before and after and returns the original limit.
-- **Uninstall:** `DontKillMe.exe --uninstall` restores the saved values and then
-  deletes `config.ini` and `activity.log`.
+Run the read-only confirmation command above. Expected: mode `Custom`,
+`CustomChargeStart = 70`, `CustomChargeStop = 80`. Optionally confirm the same
+values in BIOS Setup or Dell Power Manager. Then inspect the log:
 
-## 5. Safety checks
+```
+Get-Content "$env:APPDATA\DontKillMe\activity.log" | Select-String BIOS_WRITE
+```
 
-- In config, try a Level Stop below 20 or above 100 by editing `config.ini`.
-  On restart the app normalizes/clamps; it never sends a value outside 20..100
-  to the BIOS, and never sends a Dell threshold outside 50..95 (start) or
-  55..100 (stop).
-- If a write is rejected, the tray tooltip should show the notify-only backend.
-  That is the designed fallback.
-- If the battery is ever stuck at a limit: run `--uninstall`; if that fails,
-  reset the battery mode to `Standard` in BIOS setup or Dell Power Manager.
+It should contain one `ev=BIOS_WRITE start=70 stop=80 ok=1` line.
 
-## Reporting results
+## Step 4 — restore (writes firmware)
 
-Record, for each step: the exact command, the WMI output, the tooltip backend
-name, and whether the restore matched the baseline. Do not report hardware
-control as verified until step 3 has been observed on the real machine.
+```
+DontKillMe.exe --restore
+```
+
+Expected: `Before:` 70/80, `Restore: OK`, `After:` 75/100. Confirm with the
+read-only command that the baseline is back.
+
+## Further checks (optional)
+
+- **Auto Stop budget:** enable Auto Stop and leave the app running. Each
+  `ev=BIOS_WRITE` line should be at least 5 stop-points from the previous one,
+  and no more than four per day.
+- **Start with Windows:** tick the tray item, then check
+  `schtasks /Query /TN DontKillMe`. The task is `ONLOGON` with `/RL HIGHEST` and
+  is deleted by `--uninstall`.
+- **Global Off:** restores the saved values once; turning it back on re-applies
+  the limit.
+- **Exit:** does **not** restore by default (the BIOS keeps enforcing Custom).
+  Tick `Restore BIOS limit on exit` if you want the old behaviour.
+- **Uninstall:** `DontKillMe.exe --uninstall` restores, removes the logon task,
+  and deletes `config.ini` and `activity.log`.
+- A forced `Task Manager → End task` cannot be intercepted; use `--restore` in
+  that case.

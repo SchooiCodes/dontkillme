@@ -4,6 +4,24 @@ All notable changes to this project are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-26
+
+### Added / Changed
+
+- `requireAdministrator` manifest; Dell detection now succeeds elevated after
+  fixing WMI locator activation (`CLSCTX_INPROC_SERVER`).
+- Optional `Start with Windows` logon task (highest privileges, off by default,
+  removed by `--uninstall`).
+- Exit no longer restores the BIOS limit; opt in with the new
+  `Restore BIOS limit on exit` tray item. Global Off, `--restore` and
+  `--uninstall` still restore.
+- `--apply <start> <stop>` validated write/read-back CLI; denied BIOS writes
+  fail closed with a clear message and fall back to notify-only.
+- Auto Stop firmware write budget (>=5 point change, <=4 writes/day) with
+  `ev=BIOS_WRITE` logging.
+- `test_write_policy` harness and an exact hardware test order in
+  `docs/manual-test-checklist.md`.
+
 ## [0.2.0] - 2026-11-25
 
 ### Added
