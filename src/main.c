@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "app.h"
+#include "backends/controller.h"
 #include "settings.h"
 #include "tray.h"
 
@@ -25,21 +26,38 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
         return 0;
     }
 
-    dkn_settings_load(&app.settings);
-
-    if (!dkn_tray_init(hInst, &app)) {
+    app.controller = dkn_controller_create();
+    if (app.controller == NULL) {
         if (app.single_instance != NULL) {
             CloseHandle(app.single_instance);
         }
         return 1;
     }
 
+    dkn_settings_load(&app.settings);
+    dkn_policy_init(&app.policy);
+
+    if (!dkn_tray_init(hInst, &app)) {
+        dkn_controller_destroy(app.controller);
+        if (app.single_instance != NULL) {
+            CloseHandle(app.single_instance);
+        }
+        return 1;
+    }
+
+    (void)SetTimer(app.hwnd, DKN_SAMPLE_TIMER_ID, DKN_SAMPLE_PERIOD_MS, NULL);
+    dkn_app_refresh(&app);
+
     while ((result = GetMessageA(&msg, NULL, 0, 0)) > 0) {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
 
+    (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
+    /* Always leave the battery in its normal charging state on exit. */
+    (void)dkn_controller_set_charge_enabled(app.controller, true);
     dkn_tray_cleanup(&app);
+    dkn_controller_destroy(app.controller);
     if (app.single_instance != NULL) {
         CloseHandle(app.single_instance);
     }

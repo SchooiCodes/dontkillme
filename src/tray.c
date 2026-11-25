@@ -13,8 +13,15 @@
 
 enum {
     IDM_GLOBAL = 1,
+    IDM_STOP_ENABLE = 2,
+    IDM_START_ENABLE = 3,
+    IDM_AUTOSTOP = 4,
+    IDM_STOP_PCT_FIRST = 10,
+    IDM_START_PCT_FIRST = 30,
     IDM_EXIT = 99
 };
+
+static const int k_stop_presets[] = {50, 60, 70, 75, 80, 85, 90, 95};
 
 static App *g_app = NULL;
 
@@ -24,6 +31,55 @@ static void append_menu(HMENU menu, bool checked, UINT id, const char *label)
     AppendMenuA(menu, flags, id, label);
 }
 
+static HMENU make_percent_submenu(const int *values, size_t count, int current, UINT first_id)
+{
+    HMENU sub = CreatePopupMenu();
+    size_t i;
+
+    if (sub == NULL) {
+        return NULL;
+    }
+    for (i = 0u; i < count; ++i) {
+        char label[32];
+        (void)snprintf(label, sizeof(label), "%d%%", values[i]);
+        append_menu(sub, values[i] == current, first_id + (UINT)i, label);
+    }
+    return sub;
+}
+
+static void show_context_menu(HWND hwnd, App *app)
+{
+    POINT pt;
+    HMENU menu = CreatePopupMenu();
+    HMENU stop_sub;
+
+    if (menu == NULL) {
+        return;
+    }
+
+    append_menu(menu, app->settings.global_on, IDM_GLOBAL, "Global On/Off");
+    AppendMenuA(menu, MF_SEPARATOR, 0u, NULL);
+    append_menu(menu, app->settings.stop_enabled, IDM_STOP_ENABLE, "Level Stop: On/Off");
+
+    stop_sub = make_percent_submenu(k_stop_presets,
+                                    sizeof(k_stop_presets) / sizeof(k_stop_presets[0]),
+                                    app->settings.stop_pct, IDM_STOP_PCT_FIRST);
+    if (stop_sub != NULL) {
+        AppendMenuA(menu, MF_POPUP | MF_STRING, (UINT_PTR)stop_sub, "Level Stop percent");
+    }
+
+    AppendMenuA(menu, MF_SEPARATOR, 0u, NULL);
+    append_menu(menu, false, IDM_EXIT, "Exit");
+
+    if (GetCursorPos(&pt)) {
+        SetForegroundWindow(hwnd);
+        TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, NULL);
+        /* Standard workaround: a posted null message lets the menu close. */
+        PostMessageA(hwnd, WM_NULL, 0, 0);
+    }
+    DestroyMenu(menu);
+}
+
 static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     App *app = g_app;
@@ -31,32 +87,36 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_TRAY_ICON:
         if (LOWORD(lp) == WM_RBUTTONUP && app != NULL) {
-            POINT pt;
-            HMENU menu = CreatePopupMenu();
-            if (menu == NULL) {
-                break;
-            }
-            append_menu(menu, app->settings.global_on, IDM_GLOBAL, "Global On/Off");
-            AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
-            append_menu(menu, false, IDM_EXIT, "Exit");
-
-            if (GetCursorPos(&pt)) {
-                SetForegroundWindow(hwnd);
-                TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, NULL);
-                /* Standard workaround: a posted null message lets the menu close. */
-                PostMessageA(hwnd, WM_NULL, 0, 0);
-            }
-            DestroyMenu(menu);
+            show_context_menu(hwnd, app);
         }
         break;
 
     case WM_COMMAND:
         if (app != NULL) {
-            switch (LOWORD(wp)) {
+            UINT id = LOWORD(wp);
+            size_t stop_count = sizeof(k_stop_presets) / sizeof(k_stop_presets[0]);
+
+            if (id >= IDM_STOP_PCT_FIRST && id < IDM_STOP_PCT_FIRST + (UINT)stop_count) {
+                app->settings.stop_pct = k_stop_presets[id - IDM_STOP_PCT_FIRST];
+                dkn_settings_normalize(&app->settings);
+                dkn_settings_save(&app->settings);
+                dkn_tray_update_tip(app);
+                dkn_app_refresh(app);
+                break;
+            }
+
+            switch (id) {
             case IDM_GLOBAL:
                 app->settings.global_on = !app->settings.global_on;
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);
+                dkn_app_refresh(app);
+                break;
+            case IDM_STOP_ENABLE:
+                app->settings.stop_enabled = !app->settings.stop_enabled;
+                dkn_settings_save(&app->settings);
+                dkn_tray_update_tip(app);
+                dkn_app_refresh(app);
                 break;
             case IDM_EXIT:
                 PostQuitMessage(0);
@@ -64,6 +124,18 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             default:
                 break;
             }
+        }
+        break;
+
+    case WM_TIMER:
+        if (wp == (WPARAM)DKN_SAMPLE_TIMER_ID && app != NULL) {
+            dkn_app_refresh(app);
+        }
+        break;
+
+    case WM_POWERBROADCAST:
+        if (wp == PBT_APMPOWERSTATUSCHANGE && app != NULL) {
+            dkn_app_refresh(app);
         }
         break;
 
@@ -94,7 +166,8 @@ bool dkn_tray_init(void *hinst, struct App *app)
         return false;
     }
 
-    hwnd = CreateWindowExA(0, TRAY_CLASS, "Don't Kill Me", 0, 0, 0, 0, 0, HWND_MESSAGE,
+    /* A hidden top-level window (not HWND_MESSAGE) receives power broadcasts. */
+    hwnd = CreateWindowExA(0, TRAY_CLASS, "Don't Kill Me", 0, 0, 0, 0, 0, NULL,
                            NULL, instance, NULL);
     if (hwnd == NULL) {
         return false;
@@ -134,11 +207,26 @@ void dkn_tray_cleanup(struct App *app)
 
 void dkn_tray_update_tip(struct App *app)
 {
+    const char *ac_text;
+    char battery_text[32];
+
     if (app == NULL || app->hwnd == NULL) {
         return;
     }
+
+    if (!app->have_battery) {
+        (void)snprintf(battery_text, sizeof(battery_text), "unknown");
+    } else {
+        (void)snprintf(battery_text, sizeof(battery_text), "%d%% (%s)", app->battery.percent,
+                       app->battery.ac ? "AC" : "Battery");
+    }
+    ac_text = battery_text;
+
     (void)snprintf(app->nid.szTip, sizeof(app->nid.szTip),
-                   "Don't Kill Me\nGlobal: %s", app->settings.global_on ? "On" : "Off");
+                   "Don't Kill Me\nGlobal: %s\nStop: %s %d%%\nBattery: %s\nBackend: %s",
+                   app->settings.global_on ? "On" : "Off",
+                   app->settings.stop_enabled ? "On" : "Off", app->settings.stop_pct, ac_text,
+                   dkn_controller_name(app->controller));
     app->nid.uFlags = NIF_TIP;
     (void)Shell_NotifyIconA(NIM_MODIFY, &app->nid);
     app->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;

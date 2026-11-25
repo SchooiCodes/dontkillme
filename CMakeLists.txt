@@ -7,9 +7,15 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 add_executable(DontKillMe WIN32
     src/main.c
+    src/app.c
     src/tray.c
     src/settings.c
+    src/battery.c
+    src/policy.c
     src/model.c
+    src/backends/controller.c
+    src/backends/null_backend.c
+    src/backends/vendor_stub.c
 )
 
 target_compile_definitions(DontKillMe PRIVATE
