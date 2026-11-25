@@ -12,8 +12,9 @@ bin/
 *.ilk
 *.res
 
-# Local runtime data
+# Local runtime data and captured test output
 activity.log
+test-output.txt
 
 # Editor / OS noise
 .vs/
