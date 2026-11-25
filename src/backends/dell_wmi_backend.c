@@ -396,9 +396,21 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
         VariantClear(&status);
         ok = (code == 0);
         if (!ok) {
-            wchar_t message[192];
-            (void)_snwprintf(message, 192, L"SetAttribute(%s) failed with status %ld", name,
-                             code);
+            wchar_t message[256];
+            if (code == 3) {
+                (void)_snwprintf(message, 256,
+                                 L"BIOS write denied (status 3): a BIOS administrator "
+                                 L"password may be required. No setting was changed; "
+                                 L"falling back to notify-only.");
+            } else if (code == 4) {
+                (void)_snwprintf(message, 256,
+                                 L"BIOS write not supported (status %ld) for %s; no "
+                                 L"setting was changed", code, name);
+            } else {
+                (void)_snwprintf(message, 256,
+                                 L"SetAttribute(%s) failed with status %ld; no setting "
+                                 L"was changed", name, code);
+            }
             report_error(message);
         }
     } while (false);

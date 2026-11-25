@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
@@ -98,6 +99,70 @@ static int run_restore(void)
     return 0;
 }
 
+/* Elevated, no-tray first test: validate, write, read back, report. */
+static int run_apply(int start, int stop)
+{
+    DknController *controller;
+    DknChargeState before;
+    DknChargeState after;
+    bool readable;
+
+    attach_console();
+    printf("Don't Kill Me -- apply thresholds (elevated)\n");
+
+    if (start < 50 || start > 95 || stop < 55 || stop > 100 || stop - start < 5) {
+        printf("Invalid range: start must be 50-95, stop 55-100, and stop-start >= 5.\n");
+        printf("Requested: start=%d stop=%d\n", start, stop);
+        return 1;
+    }
+
+    controller = dkn_controller_create();
+    if (controller == NULL || !dkn_controller_supported(controller)) {
+        printf("Dell backend unavailable; nothing was written.\n");
+        if (controller != NULL) {
+            dkn_controller_destroy(controller);
+        }
+        return 1;
+    }
+
+    readable = dkn_controller_read_state(controller, &before);
+    if (readable) {
+        printf("Before: mode=%s start=%d%% stop=%d%%\n", before.mode, before.start_pct,
+               before.stop_pct);
+    }
+
+    if (!dkn_controller_set_thresholds(controller, stop, start)) {
+        printf("FAILED: thresholds rejected locally; nothing was written.\n");
+        dkn_controller_destroy(controller);
+        return 1;
+    }
+    if (!dkn_controller_set_charge_enabled(controller, false)) {
+        printf("FAILED: BIOS write denied (possible BIOS admin password). "
+               "No setting was changed; notify-only would be used in the app.\n");
+        dkn_controller_destroy(controller);
+        return 1;
+    }
+
+    if (dkn_controller_read_state(controller, &after)) {
+        printf("After:  mode=%s start=%d%% stop=%d%%\n", after.mode, after.start_pct,
+               after.stop_pct);
+        if (after.start_pct == start && after.stop_pct == stop) {
+            printf("RESULT: OK (verified by read-back)\n");
+        } else {
+            printf("RESULT: MISMATCH (read-back did not match requested values)\n");
+            dkn_controller_destroy(controller);
+            return 1;
+        }
+    } else {
+        printf("RESULT: UNVERIFIED (could not read back)\n");
+        dkn_controller_destroy(controller);
+        return 1;
+    }
+
+    dkn_controller_destroy(controller);
+    return 0;
+}
+
 /* Restore the saved limit before removing local state. */
 static int run_uninstall(void)
 {
@@ -124,24 +189,35 @@ static int run_uninstall(void)
     return 0;
 }
 
-static bool has_flag(const wchar_t *wanted)
+static int find_arg(LPWSTR *argv, int argc, const wchar_t *wanted)
 {
-    int argc = 0;
-    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    bool found = false;
     int i;
 
     if (argv == NULL) {
-        return false;
+        return -1;
     }
     for (i = 1; i < argc; ++i) {
         if (_wcsicmp(argv[i], wanted) == 0) {
-            found = true;
-            break;
+            return i;
         }
     }
-    LocalFree(argv);
-    return found;
+    return -1;
+}
+
+static bool parse_int(const wchar_t *text, int *out)
+{
+    wchar_t *end = NULL;
+    long value;
+
+    if (text == NULL || text[0] == L'\0') {
+        return false;
+    }
+    value = wcstol(text, &end, 10);
+    if (end == text || *end != L'\0' || value < 0 || value > 100) {
+        return false;
+    }
+    *out = (int)value;
+    return true;
 }
 
 /* Best-effort hardware restore on an unhandled exception. */
@@ -159,19 +235,52 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     App app;
     MSG msg;
     BOOL result;
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    int apply_index;
+    int start = 0;
+    int stop = 0;
 
     (void)hPrev;
     (void)cmd_line;
     (void)show_cmd;
 
-    if (has_flag(L"--probe")) {
+    apply_index = find_arg(argv, argc, L"--apply");
+    if (apply_index >= 0) {
+        bool valid = argc >= apply_index + 3 &&
+                     parse_int(argv[apply_index + 1], &start) &&
+                     parse_int(argv[apply_index + 2], &stop);
+        if (argv != NULL) {
+            LocalFree(argv);
+        }
+        if (!valid) {
+            attach_console();
+            printf("Usage: DontKillMe.exe --apply <start 50-95> <stop 55-100>\n");
+            return 1;
+        }
+        return run_apply(start, stop);
+    }
+
+    if (find_arg(argv, argc, L"--probe") >= 0) {
+        if (argv != NULL) {
+            LocalFree(argv);
+        }
         return run_probe();
     }
-    if (has_flag(L"--restore")) {
+    if (find_arg(argv, argc, L"--restore") >= 0) {
+        if (argv != NULL) {
+            LocalFree(argv);
+        }
         return run_restore();
     }
-    if (has_flag(L"--uninstall")) {
+    if (find_arg(argv, argc, L"--uninstall") >= 0) {
+        if (argv != NULL) {
+            LocalFree(argv);
+        }
         return run_uninstall();
+    }
+    if (argv != NULL) {
+        LocalFree(argv);
     }
 
     memset(&app, 0, sizeof(app));

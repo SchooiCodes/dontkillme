@@ -119,6 +119,15 @@ bool dkn_controller_read_state(DknController *c, DknChargeState *out)
     return c->backend->read_state(out);
 }
 
+void dkn_controller_fallback_to_notify(DknController *c)
+{
+    if (c == NULL) {
+        return;
+    }
+    c->backend = &dkn_null_backend;
+    c->charge_enabled = true;
+}
+
 int dkn_controller_probe_all(DknBackendProbe *out, int cap)
 {
     size_t i;

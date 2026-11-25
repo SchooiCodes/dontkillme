@@ -30,6 +30,7 @@ typedef struct App {
     time_t last_sample_epoch;
     bool last_ac;
     bool have_last_ac;
+    bool hardware_failed;
 } App;
 
 #define DKN_SAMPLE_TIMER_ID 1u

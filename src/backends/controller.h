@@ -33,6 +33,9 @@ bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct
 bool dkn_controller_restore(DknController *c);
 bool dkn_controller_read_state(DknController *c, DknChargeState *out);
 
+/* Fail closed: stop touching hardware and use the notify-only backend. */
+void dkn_controller_fallback_to_notify(DknController *c);
+
 /* Read-only probe of every backend, for `--probe`. Changes nothing. */
 int dkn_controller_probe_all(DknBackendProbe *out, int cap);
 

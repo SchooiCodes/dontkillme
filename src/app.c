@@ -101,6 +101,10 @@ void dkn_app_refresh(App *app)
                       dkn_controller_set_charge_enabled(app->controller, false);
             if (ok) {
                 dkn_stop_write_mark(&app->stop_write, target, day);
+            } else {
+                /* Fail closed: never retry a denied write with elevated privileges. */
+                dkn_controller_fallback_to_notify(app->controller);
+                app->hardware_failed = true;
             }
             if (app->log_path[0] != L'\0') {
                 (void)dkn_autostop_log_write(app->log_path, &app->now, app->settings.start_pct,
@@ -110,5 +114,11 @@ void dkn_app_refresh(App *app)
     }
 
     apply_decision(app, d);
+    if (app->hardware_failed) {
+        app->hardware_failed = false;
+        dkn_tray_balloon(app, L"Hardware control unavailable",
+                         L"The BIOS rejected a write (password or policy). "
+                         L"Using notify-only mode.");
+    }
     dkn_tray_update_tip(app);
 }
