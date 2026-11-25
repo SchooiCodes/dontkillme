@@ -22,6 +22,7 @@ enum {
 };
 
 static const int k_stop_presets[] = {50, 60, 70, 75, 80, 85, 90, 95};
+static const int k_start_presets[] = {5, 10, 15, 20, 25, 30};
 
 static App *g_app = NULL;
 
@@ -52,6 +53,7 @@ static void show_context_menu(HWND hwnd, App *app)
     POINT pt;
     HMENU menu = CreatePopupMenu();
     HMENU stop_sub;
+    HMENU start_sub;
 
     if (menu == NULL) {
         return;
@@ -66,6 +68,14 @@ static void show_context_menu(HWND hwnd, App *app)
                                     app->settings.stop_pct, IDM_STOP_PCT_FIRST);
     if (stop_sub != NULL) {
         AppendMenuA(menu, MF_POPUP | MF_STRING, (UINT_PTR)stop_sub, "Level Stop percent");
+    }
+
+    append_menu(menu, app->settings.start_enabled, IDM_START_ENABLE, "Level Start: On/Off");
+    start_sub = make_percent_submenu(k_start_presets,
+                                     sizeof(k_start_presets) / sizeof(k_start_presets[0]),
+                                     app->settings.start_pct, IDM_START_PCT_FIRST);
+    if (start_sub != NULL) {
+        AppendMenuA(menu, MF_POPUP | MF_STRING, (UINT_PTR)start_sub, "Level Start percent");
     }
 
     AppendMenuA(menu, MF_SEPARATOR, 0u, NULL);
@@ -95,9 +105,18 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (app != NULL) {
             UINT id = LOWORD(wp);
             size_t stop_count = sizeof(k_stop_presets) / sizeof(k_stop_presets[0]);
+            size_t start_count = sizeof(k_start_presets) / sizeof(k_start_presets[0]);
 
             if (id >= IDM_STOP_PCT_FIRST && id < IDM_STOP_PCT_FIRST + (UINT)stop_count) {
                 app->settings.stop_pct = k_stop_presets[id - IDM_STOP_PCT_FIRST];
+                dkn_settings_normalize(&app->settings);
+                dkn_settings_save(&app->settings);
+                dkn_tray_update_tip(app);
+                dkn_app_refresh(app);
+                break;
+            }
+            if (id >= IDM_START_PCT_FIRST && id < IDM_START_PCT_FIRST + (UINT)start_count) {
+                app->settings.start_pct = k_start_presets[id - IDM_START_PCT_FIRST];
                 dkn_settings_normalize(&app->settings);
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);
@@ -114,6 +133,12 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 break;
             case IDM_STOP_ENABLE:
                 app->settings.stop_enabled = !app->settings.stop_enabled;
+                dkn_settings_save(&app->settings);
+                dkn_tray_update_tip(app);
+                dkn_app_refresh(app);
+                break;
+            case IDM_START_ENABLE:
+                app->settings.start_enabled = !app->settings.start_enabled;
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);
                 dkn_app_refresh(app);
@@ -223,9 +248,10 @@ void dkn_tray_update_tip(struct App *app)
     ac_text = battery_text;
 
     (void)snprintf(app->nid.szTip, sizeof(app->nid.szTip),
-                   "Don't Kill Me\nGlobal: %s\nStop: %s %d%%\nBattery: %s\nBackend: %s",
+                   "Don't Kill Me\nGlobal:%s Stop:%s %d%%\nStart:%s %d%%\nBattery:%s\nBackend:%s",
                    app->settings.global_on ? "On" : "Off",
-                   app->settings.stop_enabled ? "On" : "Off", app->settings.stop_pct, ac_text,
+                   app->settings.stop_enabled ? "On" : "Off", app->settings.stop_pct,
+                   app->settings.start_enabled ? "On" : "Off", app->settings.start_pct, ac_text,
                    dkn_controller_name(app->controller));
     app->nid.uFlags = NIF_TIP;
     (void)Shell_NotifyIconA(NIM_MODIFY, &app->nid);
