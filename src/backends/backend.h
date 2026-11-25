@@ -27,4 +27,7 @@ typedef struct DknBackend {
 extern const DknBackend dkn_dell_wmi_backend;
 extern const DknBackend dkn_null_backend;
 
+/* Read-only step-by-step diagnostic used by --probe. */
+void dkn_dell_diagnose(char *out, unsigned cap);
+
 #endif /* DKN_BACKEND_H */

@@ -17,10 +17,12 @@ static void attach_console(void)
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
     DWORD mode = 0;
 
-    /* Already attached to a console, or stdout redirected (pipe/file): leave it alone. */
-    if (output != INVALID_HANDLE_VALUE &&
-        (GetConsoleMode(output, &mode) || GetFileType(output) == FILE_TYPE_PIPE)) {
-        return;
+    /* Leave redirects (pipe or file) and an existing console alone. */
+    if (output != INVALID_HANDLE_VALUE) {
+        DWORD type = GetFileType(output);
+        if (GetConsoleMode(output, &mode) || type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) {
+            return;
+        }
     }
     if (!AttachConsole(ATTACH_PARENT_PROCESS)) {
         (void)AllocConsole();
@@ -40,6 +42,12 @@ static int run_probe(void)
 
     attach_console();
     printf("Don't Kill Me -- backend probe (read-only)\n");
+
+    {
+        char diagnostic[512];
+        dkn_dell_diagnose(diagnostic, sizeof(diagnostic));
+        printf("  dell detail: %s\n", diagnostic);
+    }
 
     count = dkn_controller_probe_all(probes, 4);
     for (i = 0; i < count; ++i) {

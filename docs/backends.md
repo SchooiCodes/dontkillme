@@ -149,10 +149,39 @@ installation or service was found (only Dell SupportAssist OS Recovery Plugin
 and Dell Connected Service Delivery SubAgent). The provider classes are
 registered, but their instances are ACL-restricted.
 
-**Conclusion:** the documented interface is **present but not readable from a
-non-elevated process**. No write was attempted. The next read-only step would be
-to repeat the instance queries from an elevated (admin) PowerShell session; that
-requires user consent for the UAC prompt and has not been done here.
+**Conclusion at that point:** the interface was present but not readable from a
+non-elevated process. No write was attempted.
+
+### Elevated verification (2026-11-26)
+
+After adding a `requireAdministrator` manifest, an elevated
+`DontKillMe.exe --probe` reported:
+
+```
+dell detail: manufacturer=[Dell Inc.] coinit=0x0 create=0x0 connect=0x0 blanket=0x0
+             connected=1 set_method=1 mode=1[Custom] start=1[75] stop=1[100]
+Dell WMI (BIOS attributes)  detect=YES  mode=Custom start=75% stop=100%
+Notify-only                 detect=YES  interface present
+Selected backend: Dell WMI (BIOS attributes)
+Current charge limit: mode=Custom start=75% stop=100%
+```
+
+This matches the values confirmed independently from an elevated PowerShell:
+`PrimaryBattChargeCfg = Custom`, `CustomChargeStart = 75` (50–95),
+`CustomChargeStop = 100` (55–100). The namespace/class names are exactly
+`root\dcim\sysman\biosattributes`, `EnumerationAttribute`, `IntegerAttribute`
+and `BIOSAttributeInterface.SetAttribute`.
+
+The earlier `detect() == NO` had two causes, both fixed in code, not by changing
+WMI permissions:
+
+1. `CoCreateInstance` used `CLSCTX_LOCAL_SERVER`, but `CLSID_WbemLocator` is
+   registered only as `InprocServer32` (`wbemprox.dll`). It now uses
+   `CLSCTX_INPROC_SERVER`.
+2. Non-elevated instance queries return `Access denied`; the manifest makes the
+   process always elevated.
+
+`--probe` still performs reads only.
 
 ### Safety contract
 

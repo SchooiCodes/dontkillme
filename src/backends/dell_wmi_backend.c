@@ -44,6 +44,10 @@ typedef struct {
     IWbemLocator *locator;
     IWbemServices *services;
     bool com_init;
+    long hr_coinit;
+    long hr_create;
+    long hr_connect;
+    long hr_blanket;
 } DkmWmi;
 
 static void wmi_disconnect(DkmWmi *w);
@@ -90,14 +94,17 @@ static bool wmi_connect(DkmWmi *w)
 
     memset(w, 0, sizeof(*w));
     hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    w->hr_coinit = (long)hr;
     if (SUCCEEDED(hr)) {
         w->com_init = true;
     } else if (hr != RPC_E_CHANGED_MODE) {
         return false;
     }
 
-    hr = CoCreateInstance(&k_clsid_wbem_locator, NULL, CLSCTX_LOCAL_SERVER,
+    /* WbemLocator is registered as InprocServer32 (wbemprox.dll), not a local server. */
+    hr = CoCreateInstance(&k_clsid_wbem_locator, NULL, CLSCTX_INPROC_SERVER,
                           &k_iid_iwbem_locator, (void **)&w->locator);
+    w->hr_create = (long)hr;
     if (FAILED(hr) || w->locator == NULL) {
         wmi_disconnect(w);
         return false;
@@ -110,13 +117,15 @@ static bool wmi_connect(DkmWmi *w)
     }
     hr = IWbemLocator_ConnectServer(w->locator, ns, NULL, NULL, NULL, 0x80L, NULL, NULL,
                                     &w->services);
+    w->hr_connect = (long)hr;
     SysFreeString(ns);
     if (FAILED(hr) || w->services == NULL) {
         wmi_disconnect(w);
         return false;
     }
 
-    (void)CoSetProxyBlanket((IUnknown *)w->services, 10, 0, NULL, 3, 3, NULL, 0);
+    hr = CoSetProxyBlanket((IUnknown *)w->services, 10, 0, NULL, 3, 3, NULL, 0);
+    w->hr_blanket = (long)hr;
     return true;
 }
 
@@ -694,6 +703,48 @@ static bool dell_set_charge_inhibit(bool inhibit)
         return apply_limits();
     }
     return dell_restore_original();
+}
+
+void dkn_dell_diagnose(char *out, unsigned cap)
+{
+    DkmWmi w;
+    wchar_t mode[64] = {0};
+    wchar_t start[32] = {0};
+    wchar_t stop[32] = {0};
+    bool connected;
+    bool method;
+    bool mode_ok = false;
+    bool start_ok = false;
+    bool stop_ok = false;
+    HKEY key = NULL;
+    WCHAR manufacturer[128] = {0};
+    DWORD size = sizeof(manufacturer);
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS", 0,
+                      KEY_READ, &key) == ERROR_SUCCESS) {
+        (void)RegQueryValueExW(key, L"SystemManufacturer", NULL, NULL, (BYTE *)manufacturer,
+                               &size);
+        RegCloseKey(key);
+    }
+
+    connected = wmi_connect(&w);
+    if (connected) {
+        method = wmi_has_set_method(&w);
+        mode_ok = wmi_read_attr(&w, DKM_MODE_ATTR, mode, 64, NULL, NULL);
+        start_ok = wmi_read_attr(&w, DKM_START_ATTR, start, 32, NULL, NULL);
+        stop_ok = wmi_read_attr(&w, DKM_STOP_ATTR, stop, 32, NULL, NULL);
+        wmi_disconnect(&w);
+    } else {
+        method = false;
+    }
+
+    (void)snprintf(out, cap,
+                   "manufacturer=[%ls] coinit=0x%lx create=0x%lx connect=0x%lx blanket=0x%lx "
+                   "connected=%d set_method=%d mode=%d[%ls] start=%d[%ls] stop=%d[%ls]",
+                   manufacturer, (unsigned long)w.hr_coinit, (unsigned long)w.hr_create,
+                   (unsigned long)w.hr_connect, (unsigned long)w.hr_blanket,
+                   connected ? 1 : 0, method ? 1 : 0, mode_ok ? 1 : 0, mode, start_ok ? 1 : 0,
+                   start, stop_ok ? 1 : 0, stop);
 }
 
 const DknBackend dkn_dell_wmi_backend = {
