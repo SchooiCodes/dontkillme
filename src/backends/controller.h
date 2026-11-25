@@ -16,6 +16,8 @@ typedef struct {
 
 /* Select the first backend whose detect() succeeds; null backend is the fallback. */
 DknController *dkn_controller_create(void);
+/* Inject a backend for hardware-free tests; production never uses this. */
+DknController *dkn_controller_create_with_backend(const DknBackend *backend);
 void dkn_controller_destroy(DknController *c);
 
 /* True when the selected backend can really inhibit charging in hardware. */

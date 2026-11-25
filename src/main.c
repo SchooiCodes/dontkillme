@@ -9,6 +9,8 @@
 #include "settings.h"
 #include "tray.h"
 
+static DknController *g_crash_controller = NULL;
+
 static void attach_console(void)
 {
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -60,6 +62,30 @@ static int run_probe(void)
     return 0;
 }
 
+/* Restore the saved limit before removing local state. */
+static int run_uninstall(void)
+{
+    DknController *controller;
+    WCHAR config[MAX_PATH];
+    WCHAR log[MAX_PATH];
+
+    attach_console();
+    printf("Don't Kill Me -- restoring original charge limit\n");
+    controller = dkn_controller_create();
+    if (controller != NULL) {
+        printf("Restore: %s\n", dkn_controller_restore(controller) ? "OK" : "FAILED");
+        dkn_controller_destroy(controller);
+    }
+    if (dkn_data_path(config, MAX_PATH, L"config.ini")) {
+        (void)DeleteFileW(config);
+    }
+    if (dkn_data_path(log, MAX_PATH, L"activity.log")) {
+        (void)DeleteFileW(log);
+    }
+    printf("Removed local config.ini and activity.log\n");
+    return 0;
+}
+
 static bool has_flag(const wchar_t *wanted)
 {
     int argc = 0;
@@ -80,6 +106,16 @@ static bool has_flag(const wchar_t *wanted)
     return found;
 }
 
+/* Best-effort hardware restore on an unhandled exception. */
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *exception_info)
+{
+    (void)exception_info;
+    if (g_crash_controller != NULL) {
+        (void)dkn_controller_restore(g_crash_controller);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cmd)
 {
     App app;
@@ -93,11 +129,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     if (has_flag(L"--probe")) {
         return run_probe();
     }
+    if (has_flag(L"--uninstall")) {
+        return run_uninstall();
+    }
 
     memset(&app, 0, sizeof(app));
     app.hinst = hInst;
 
-    app.single_instance = CreateMutexA(NULL, TRUE, "DontKillMe.SingleInstance");
+    app.single_instance = CreateMutexW(NULL, TRUE, L"DontKillMe.SingleInstance");
     if (app.single_instance != NULL && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(app.single_instance);
         return 0;
@@ -110,8 +149,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
         }
         return 1;
     }
+    g_crash_controller = app.controller;
+    (void)SetUnhandledExceptionFilter(crash_filter);
 
     dkn_settings_load(&app.settings);
+    dkn_restore_policy_init(&app.restore_policy, app.settings.global_on);
     dkn_policy_init(&app.policy);
     dkn_hist_init(&app.hist);
     app.last_sample_epoch = 0;
@@ -123,6 +165,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     }
 
     if (!dkn_tray_init(hInst, &app)) {
+        g_crash_controller = NULL;
         dkn_controller_destroy(app.controller);
         if (app.single_instance != NULL) {
             CloseHandle(app.single_instance);
@@ -139,8 +182,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     }
 
     (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
-    /* Always leave the battery in its normal charging state on exit. */
-    (void)dkn_controller_set_charge_enabled(app.controller, true);
+    if (dkn_restore_policy_should_restore(&app.restore_policy, app.settings.global_on, true)) {
+        (void)dkn_controller_restore(app.controller);
+    }
+    g_crash_controller = NULL;
     dkn_tray_cleanup(&app);
     dkn_controller_destroy(app.controller);
     if (app.single_instance != NULL) {

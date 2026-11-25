@@ -12,6 +12,7 @@ add_executable(DontKillMe WIN32
     src/settings.c
     src/battery.c
     src/policy.c
+    src/restore_policy.c
     src/autostop.c
     src/model.c
     src/backends/controller.c
@@ -53,3 +54,13 @@ endfunction()
 add_dkm_test(test_policy tests/test_policy.c src/policy.c src/model.c)
 add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
 add_dkm_test(test_settings tests/test_settings.c src/settings.c src/model.c)
+add_dkm_test(test_restore
+    tests/test_restore.c
+    src/restore_policy.c
+    src/backends/controller.c
+    src/backends/null_backend.c
+    src/backends/dell_wmi_backend.c
+    src/settings.c
+    src/model.c
+)
+target_link_libraries(test_restore PRIVATE ole32 oleaut32 user32 shell32 advapi32)

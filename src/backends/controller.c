@@ -39,6 +39,19 @@ DknController *dkn_controller_create(void)
     return c;
 }
 
+DknController *dkn_controller_create_with_backend(const DknBackend *backend)
+{
+    DknController *c = (DknController *)calloc(1u, sizeof(*c));
+
+    if (c == NULL || backend == NULL) {
+        free(c);
+        return NULL;
+    }
+    c->backend = backend;
+    c->charge_enabled = true;
+    return c;
+}
+
 void dkn_controller_destroy(DknController *c)
 {
     free(c);

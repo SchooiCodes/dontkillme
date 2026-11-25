@@ -7,13 +7,15 @@
 
 static void apply_decision(App *app, DknDecision d)
 {
-    if (d.action == DKN_ACT_RESTORE || d.action == DKN_ACT_ALLOW) {
+    if (d.action == DKN_ACT_INHIBIT) {
+        (void)dkn_controller_set_charge_enabled(app->controller, false);
+    } else if (d.action == DKN_ACT_ALLOW && !dkn_controller_supported(app->controller)) {
+        /* Dell hardware resumes by itself at CustomChargeStart; notify mode does not. */
         if (!dkn_controller_charge_enabled(app->controller)) {
             (void)dkn_controller_set_charge_enabled(app->controller, true);
         }
-    } else if (d.action == DKN_ACT_INHIBIT) {
-        (void)dkn_controller_set_charge_enabled(app->controller, false);
     }
+    /* DKN_ACT_RESTORE is applied once by the restore policy in dkn_app_refresh. */
 
     /* The notify-only backend cannot change hardware, so it instructs the user. */
     if (!dkn_controller_supported(app->controller)) {
@@ -61,6 +63,16 @@ void dkn_app_refresh(App *app)
 {
     DknPrediction pred;
     DknDecision d;
+    bool restored;
+
+    restored = dkn_restore_policy_should_restore(&app->restore_policy, app->settings.global_on,
+                                                 false);
+    if (restored) {
+        (void)dkn_controller_restore(app->controller);
+    }
+    if (!app->settings.global_on) {
+        return; /* Global Off: no writes, no notifications, no sampling actions. */
+    }
 
     if (!dkn_battery_read(&app->battery)) {
         app->battery.valid = false;
@@ -69,6 +81,10 @@ void dkn_app_refresh(App *app)
     }
     dkn_time_now(&app->now);
     log_usage(app);
+
+    /* Keep the hardware thresholds in sync with the tray settings. */
+    (void)dkn_controller_set_thresholds(app->controller, app->settings.stop_pct,
+                                        app->settings.start_pct);
 
     pred.ready = false;
     pred.unplug_within_2h = false;

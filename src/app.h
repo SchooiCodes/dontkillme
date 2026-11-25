@@ -9,6 +9,7 @@
 #include "battery.h"
 #include "model.h"
 #include "policy.h"
+#include "restore_policy.h"
 
 typedef struct App {
     HINSTANCE hinst;
@@ -19,6 +20,7 @@ typedef struct App {
     DknBattery battery;
     DknTime now;
     DknPolicy policy;
+    DknRestorePolicy restore_policy;
     DknController *controller;
     bool have_battery;
     DknHist hist;
