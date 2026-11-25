@@ -1,0 +1,13 @@
+#ifndef DKN_TRAY_H
+#define DKN_TRAY_H
+
+#include <stdbool.h>
+
+struct App;
+
+bool dkn_tray_init(void *hinst, struct App *app);
+void dkn_tray_cleanup(struct App *app);
+void dkn_tray_update_tip(struct App *app);
+void dkn_tray_balloon(struct App *app, const char *title, const char *text);
+
+#endif /* DKN_TRAY_H */

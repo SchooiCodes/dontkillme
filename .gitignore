@@ -1,0 +1,23 @@
+# Build output
+build/
+cmake-build-*/
+bin/
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.res
+
+# Local runtime data
+activity.log
+
+# Editor / OS noise
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
