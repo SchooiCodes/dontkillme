@@ -29,6 +29,7 @@ int main(void)
     a.start_enabled = false;
     a.start_pct = 25;
     a.autostop_on = true;
+    a.restore_on_exit = true;
     dkn_settings_save(&a);
 
     memset(&b, 0, sizeof(b));
@@ -40,6 +41,7 @@ int main(void)
     failures += check(b.start_enabled == false, "start_enabled persisted");
     failures += check(b.start_pct == 25, "start_pct persisted");
     failures += check(b.autostop_on == true, "autostop_on persisted");
+    failures += check(b.restore_on_exit == true, "restore_on_exit persisted");
 
     /* Invalid ordering must be repaired on load: Y < X. */
     b.stop_pct = 50;

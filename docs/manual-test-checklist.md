@@ -75,12 +75,18 @@ the values match step 0:
 - **Global Off:** right-click the tray icon, choose `Global On/Off`. The original
   mode and thresholds should be restored once. Turning it back on re-applies the
   limit on the next 60 s tick.
-- **Exit:** choose `Exit` from the tray menu. Original values restored.
-- **Crash:** this build installs an unhandled-exception filter that attempts a
-  restore. Deliberately crashing an app is not recommended. Note that a forced
-  `Task Manager → End task` ( TerminateProcess ) **cannot** be intercepted by
-  any application; if that happens, run `DontKillMe.exe --uninstall` to restore
-  from the saved backup.
+- **Exit (default):** choose `Exit` from the tray menu. The Custom mode and
+  thresholds should remain in place — the BIOS keeps enforcing them. This is
+  expected, not a failure.
+- **Exit (opt-in):** tick `Restore BIOS limit on exit`, then exit. Original
+  values should be restored. Untick it afterwards if you want normal behaviour.
+- **Crash:** the unhandled-exception filter restores only when
+  `Restore BIOS limit on exit` is ticked. Deliberately crashing an app is not
+  recommended. A forced `Task Manager → End task` ( TerminateProcess )
+  **cannot** be intercepted by any application; use `DontKillMe.exe --restore`
+  to restore from the saved backup.
+- **`--restore`:** run `DontKillMe.exe --restore` from an elevated shell; it
+  prints the values before and after and returns the original limit.
 - **Uninstall:** `DontKillMe.exe --uninstall` restores the saved values and then
   deletes `config.ini` and `activity.log`.
 

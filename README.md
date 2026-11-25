@@ -31,10 +31,13 @@ access.
 - The tray tooltip shows battery percentage, AC state, all toggles, and the
   active backend.
 - CLI: `DontKillMe.exe --probe` prints backend detection and the current charge
-  limit without changing anything; `DontKillMe.exe --uninstall` restores the
-  saved original limit and removes local config/log files.
+  limit without changing anything; `--restore` restores the saved original
+  limit; `--uninstall` restores it and removes local config/log files and the
+  logon task.
 - The original BIOS limit is saved before the first write and restored on
-  Global Off, exit, an unhandled exception, and `--uninstall`.
+  Global Off, `--restore` and `--uninstall`. **Exit does not restore** by
+  default because the BIOS keeps enforcing the limit; the optional tray item
+  `Restore BIOS limit on exit` (default off) re-enables restore on exit/crash.
 
 ## Build
 

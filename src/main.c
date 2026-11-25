@@ -11,6 +11,7 @@
 #include "tray.h"
 
 static DknController *g_crash_controller = NULL;
+static bool g_restore_on_exit = false;
 
 static void attach_console(void)
 {
@@ -71,6 +72,32 @@ static int run_probe(void)
     return 0;
 }
 
+/* Explicit restore without touching tray settings or local files. */
+static int run_restore(void)
+{
+    DknController *controller;
+    DknChargeState state;
+
+    attach_console();
+    printf("Don't Kill Me -- restore saved BIOS limit\n");
+    controller = dkn_controller_create();
+    if (controller == NULL) {
+        printf("Restore: FAILED (no backend)\n");
+        return 1;
+    }
+    if (dkn_controller_read_state(controller, &state)) {
+        printf("Before: mode=%s start=%d%% stop=%d%%\n", state.mode, state.start_pct,
+               state.stop_pct);
+    }
+    printf("Restore: %s\n", dkn_controller_restore(controller) ? "OK" : "FAILED");
+    if (dkn_controller_read_state(controller, &state)) {
+        printf("After:  mode=%s start=%d%% stop=%d%%\n", state.mode, state.start_pct,
+               state.stop_pct);
+    }
+    dkn_controller_destroy(controller);
+    return 0;
+}
+
 /* Restore the saved limit before removing local state. */
 static int run_uninstall(void)
 {
@@ -121,7 +148,7 @@ static bool has_flag(const wchar_t *wanted)
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *exception_info)
 {
     (void)exception_info;
-    if (g_crash_controller != NULL) {
+    if (g_restore_on_exit && g_crash_controller != NULL) {
         (void)dkn_controller_restore(g_crash_controller);
     }
     return EXCEPTION_CONTINUE_SEARCH;
@@ -139,6 +166,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
 
     if (has_flag(L"--probe")) {
         return run_probe();
+    }
+    if (has_flag(L"--restore")) {
+        return run_restore();
     }
     if (has_flag(L"--uninstall")) {
         return run_uninstall();
@@ -164,6 +194,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     (void)SetUnhandledExceptionFilter(crash_filter);
 
     dkn_settings_load(&app.settings);
+    g_restore_on_exit = app.settings.restore_on_exit;
     dkn_restore_policy_init(&app.restore_policy, app.settings.global_on);
     dkn_policy_init(&app.policy);
     dkn_hist_init(&app.hist);
@@ -193,7 +224,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     }
 
     (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
-    if (dkn_restore_policy_should_restore(&app.restore_policy, app.settings.global_on, true)) {
+    /* The BIOS keeps enforcing Custom mode, so leaving it in place is safe. */
+    if (dkn_restore_policy_on_exit(app.settings.restore_on_exit)) {
         (void)dkn_controller_restore(app.controller);
     }
     g_crash_controller = NULL;

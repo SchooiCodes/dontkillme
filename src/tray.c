@@ -83,6 +83,8 @@ static void show_context_menu(HWND hwnd, App *app)
 
     append_menu(menu, app->settings.autostop_on, IDM_AUTOSTOP, L"Auto Stop: On/Off");
     append_menu(menu, dkn_autostart_is_enabled(), IDM_AUTOSTART, L"Start with Windows");
+    append_menu(menu, app->settings.restore_on_exit, IDM_RESTORE_ON_EXIT,
+                L"Restore BIOS limit on exit");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     append_menu(menu, false, IDM_EXIT, L"Exit");
 
@@ -159,6 +161,10 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     dkn_tray_balloon(app, L"Start with Windows failed",
                                      L"Could not create or delete the logon task.");
                 }
+                break;
+            case IDM_RESTORE_ON_EXIT:
+                app->settings.restore_on_exit = !app->settings.restore_on_exit;
+                dkn_settings_save(&app->settings);
                 break;
             case IDM_EXIT:
                 PostQuitMessage(0);

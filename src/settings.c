@@ -51,6 +51,7 @@ void dkn_settings_load(DknSettings *s)
     s->start_enabled = true;
     s->start_pct = 15;
     s->autostop_on = false;
+    s->restore_on_exit = false;
 
     if (!dkn_data_path(path, MAX_PATH, L"config.ini")) {
         return;
@@ -62,6 +63,7 @@ void dkn_settings_load(DknSettings *s)
     s->start_enabled = GetPrivateProfileIntW(L"LevelStart", L"Enabled", 1, path) != 0;
     s->start_pct = GetPrivateProfileIntW(L"LevelStart", L"Percent", 15, path);
     s->autostop_on = GetPrivateProfileIntW(L"AutoStop", L"Enabled", 0, path) != 0;
+    s->restore_on_exit = GetPrivateProfileIntW(L"General", L"RestoreOnExit", 0, path) != 0;
 
     dkn_settings_normalize(s);
 }
@@ -77,6 +79,8 @@ void dkn_settings_save(const DknSettings *s)
 
     (void)_snwprintf(value, 32, L"%d", s->global_on ? 1 : 0);
     WritePrivateProfileStringW(L"General", L"GlobalOn", value, path);
+    (void)_snwprintf(value, 32, L"%d", s->restore_on_exit ? 1 : 0);
+    WritePrivateProfileStringW(L"General", L"RestoreOnExit", value, path);
 
     (void)_snwprintf(value, 32, L"%d", s->stop_enabled ? 1 : 0);
     WritePrivateProfileStringW(L"LevelStop", L"Enabled", value, path);

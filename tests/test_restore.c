@@ -66,8 +66,8 @@ int main(void)
     check(!dkn_restore_policy_should_restore(&policy, false, false),
           "second Off repeated: no duplicate restore");
 
-    check(dkn_restore_policy_should_restore(&policy, false, true), "exit while Off: restore");
-    check(dkn_restore_policy_should_restore(&policy, true, true), "exit while ON: restore");
+    check(!dkn_restore_policy_on_exit(false), "default exit: no restore (option off)");
+    check(dkn_restore_policy_on_exit(true), "opted-in exit: restore");
     check(restore_calls == 1, "exit decisions do not call the mock directly");
 
     dkn_controller_destroy(controller);

@@ -11,6 +11,7 @@ typedef struct {
     bool start_enabled;
     int start_pct;  /* 0..99, always < stop_pct */
     bool autostop_on;
+    bool restore_on_exit; /* default off: the BIOS keeps enforcing the limit */
 } DknSettings;
 
 typedef struct {
