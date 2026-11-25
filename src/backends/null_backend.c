@@ -1,3 +1,5 @@
+#include <stddef.h>
+
 #include "backend.h"
 
 /* Always available. Does not touch hardware; the app shows a tray balloon
@@ -17,5 +19,8 @@ const DknBackend dkn_null_backend = {
     "Notify-only",
     false,
     null_detect,
-    null_set_charge_inhibit
+    null_set_charge_inhibit,
+    NULL,
+    NULL,
+    NULL
 };

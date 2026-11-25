@@ -16,7 +16,7 @@ add_executable(DontKillMe WIN32
     src/model.c
     src/backends/controller.c
     src/backends/null_backend.c
-    src/backends/vendor_stub.c
+    src/backends/dell_wmi_backend.c
 )
 
 target_compile_definitions(DontKillMe PRIVATE
@@ -31,7 +31,7 @@ else()
     target_compile_options(DontKillMe PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-target_link_libraries(DontKillMe PRIVATE user32 shell32 advapi32)
+target_link_libraries(DontKillMe PRIVATE user32 shell32 advapi32 ole32 oleaut32)
 
 enable_testing()
 

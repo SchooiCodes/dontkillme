@@ -1,12 +1,14 @@
 #include "controller.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "backend.h"
 
-/* Order matters: the first detecting backend wins. The stub never detects. */
+/* Order matters: the first detecting backend wins. Notify-only is last. */
 static const DknBackend *const k_backends[] = {
-    &dkn_vendor_stub_backend,
+    &dkn_dell_wmi_backend,
     &dkn_null_backend
 };
 
@@ -72,4 +74,67 @@ bool dkn_controller_set_charge_enabled(DknController *c, bool enabled)
         c->charge_enabled = enabled;
     }
     return ok;
+}
+
+bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct)
+{
+    if (c == NULL || c->backend == NULL || c->backend->set_thresholds == NULL) {
+        return false;
+    }
+    return c->backend->set_thresholds(stop_pct, start_pct);
+}
+
+bool dkn_controller_restore(DknController *c)
+{
+    bool ok;
+
+    if (c == NULL || c->backend == NULL || c->backend->restore_original == NULL) {
+        return true;
+    }
+    ok = c->backend->restore_original();
+    if (ok) {
+        c->charge_enabled = true;
+    }
+    return ok;
+}
+
+bool dkn_controller_read_state(DknController *c, DknChargeState *out)
+{
+    if (c == NULL || c->backend == NULL || c->backend->read_state == NULL || out == NULL) {
+        return false;
+    }
+    return c->backend->read_state(out);
+}
+
+int dkn_controller_probe_all(DknBackendProbe *out, int cap)
+{
+    size_t i;
+    int count = 0;
+
+    if (out == NULL || cap <= 0) {
+        return 0;
+    }
+
+    for (i = 0u; i < sizeof(k_backends) / sizeof(k_backends[0]) && count < cap; ++i) {
+        const DknBackend *b = k_backends[i];
+        DknChargeState state;
+
+        memset(&out[count], 0, sizeof(out[count]));
+        out[count].name = b->name;
+        out[count].detected = b->detect();
+        if (out[count].detected && b->read_state != NULL &&
+            b->read_state(&state)) {
+            (void)snprintf(out[count].detail, sizeof(out[count].detail),
+                           "mode=%s start=%d%% stop=%d%%", state.mode, state.start_pct,
+                           state.stop_pct);
+        } else if (out[count].detected) {
+            (void)snprintf(out[count].detail, sizeof(out[count].detail),
+                           "interface present");
+        } else {
+            (void)snprintf(out[count].detail, sizeof(out[count].detail),
+                           "not available on this machine");
+        }
+        ++count;
+    }
+    return count;
 }

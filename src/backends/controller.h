@@ -4,7 +4,15 @@
 
 #include <stdbool.h>
 
+#include "backend.h"
+
 typedef struct DknController DknController;
+
+typedef struct {
+    const char *name;
+    bool detected;
+    char detail[192];
+} DknBackendProbe;
 
 /* Select the first backend whose detect() succeeds; null backend is the fallback. */
 DknController *dkn_controller_create(void);
@@ -17,5 +25,13 @@ bool dkn_controller_charge_enabled(const DknController *c);
 
 /* ChargeController API: enabled=false means "stop charging". */
 bool dkn_controller_set_charge_enabled(DknController *c, bool enabled);
+
+/* Optional hardware capabilities; safe no-ops on the notify-only backend. */
+bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct);
+bool dkn_controller_restore(DknController *c);
+bool dkn_controller_read_state(DknController *c, DknChargeState *out);
+
+/* Read-only probe of every backend, for `--probe`. Changes nothing. */
+int dkn_controller_probe_all(DknBackendProbe *out, int cap);
 
 #endif /* DKN_CONTROLLER_H */

@@ -1,0 +1,707 @@
+/*
+ * Dell charge control through the documented Dell BIOS WMI provider.
+ *
+ * Evidence and exact namespaces/methods are recorded in docs/backends.md.
+ * Nothing in this file guesses an IOCTL, ACPI method or registry charge key.
+ * The only registry access below reads the SMBIOS manufacturer for safety.
+ */
+#define COBJMACROS 1
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include <windows.h>
+#include <objbase.h>
+#include <wbemidl.h>
+#include <oleauto.h>
+
+#include "backend.h"
+#include "../settings.h"
+
+/* Well-known WMI GUIDs (wbemuuid.h is not shipped by every MinGW install). */
+static const GUID k_clsid_wbem_locator = {
+    0x4590F811, 0x1D3A, 0x11D0, {0x89, 0x1F, 0x00, 0xAA, 0x00, 0x4B, 0x2E, 0x24}
+};
+static const GUID k_iid_iwbem_locator = {
+    0xDC12A687, 0x737F, 0x11CF, {0x88, 0x4D, 0x00, 0xAA, 0x00, 0x4B, 0x2E, 0x24}
+};
+
+#define DKM_WBEM_NAMESPACE L"ROOT\\DCIM\\SYSMAN\\BIOSATTRIBUTES"
+#define DKM_MODE_ATTR L"PrimaryBattChargeCfg"
+#define DKM_START_ATTR L"CustomChargeStart"
+#define DKM_STOP_ATTR L"CustomChargeStop"
+#define DKM_INTERFACE_CLASS L"BIOSAttributeInterface"
+
+/* Dell-documented ranges; the app's 20..100 rule is applied before these. */
+#define DELL_START_MIN 50
+#define DELL_START_MAX 95
+#define DELL_STOP_MIN 55
+#define DELL_STOP_MAX 100
+#define DELL_MIN_GAP 5
+
+typedef struct {
+    IWbemLocator *locator;
+    IWbemServices *services;
+    bool com_init;
+} DkmWmi;
+
+static void wmi_disconnect(DkmWmi *w);
+
+typedef struct {
+    bool saved;
+    WCHAR mode[64];
+    int start;
+    int stop;
+} DellBackup;
+
+static int g_start = 15;
+static int g_stop = 85;
+
+static void report_error(const wchar_t *message)
+{
+    OutputDebugStringW(message);
+    (void)fprintf(stderr, "Dell backend: %ls\n", message);
+}
+
+static bool is_dell_machine(void)
+{
+    HKEY key = NULL;
+    WCHAR manufacturer[128] = {0};
+    DWORD size = sizeof(manufacturer);
+    bool result = false;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS", 0,
+                      KEY_READ, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    if (RegQueryValueExW(key, L"SystemManufacturer", NULL, NULL, (BYTE *)manufacturer,
+                         &size) == ERROR_SUCCESS) {
+        result = _wcsicmp(manufacturer, L"Dell Inc.") == 0;
+    }
+    RegCloseKey(key);
+    return result;
+}
+
+static bool wmi_connect(DkmWmi *w)
+{
+    BSTR ns;
+    HRESULT hr;
+
+    memset(w, 0, sizeof(*w));
+    hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (SUCCEEDED(hr)) {
+        w->com_init = true;
+    } else if (hr != RPC_E_CHANGED_MODE) {
+        return false;
+    }
+
+    hr = CoCreateInstance(&k_clsid_wbem_locator, NULL, CLSCTX_LOCAL_SERVER,
+                          &k_iid_iwbem_locator, (void **)&w->locator);
+    if (FAILED(hr) || w->locator == NULL) {
+        wmi_disconnect(w);
+        return false;
+    }
+
+    ns = SysAllocString(DKM_WBEM_NAMESPACE);
+    if (ns == NULL) {
+        wmi_disconnect(w);
+        return false;
+    }
+    hr = IWbemLocator_ConnectServer(w->locator, ns, NULL, NULL, NULL, 0x80L, NULL, NULL,
+                                    &w->services);
+    SysFreeString(ns);
+    if (FAILED(hr) || w->services == NULL) {
+        wmi_disconnect(w);
+        return false;
+    }
+
+    (void)CoSetProxyBlanket((IUnknown *)w->services, 10, 0, NULL, 3, 3, NULL, 0);
+    return true;
+}
+
+static void wmi_disconnect(DkmWmi *w)
+{
+    if (w->services != NULL) {
+        IWbemServices_Release(w->services);
+        w->services = NULL;
+    }
+    if (w->locator != NULL) {
+        IWbemLocator_Release(w->locator);
+        w->locator = NULL;
+    }
+    if (w->com_init) {
+        CoUninitialize();
+        w->com_init = false;
+    }
+}
+
+static bool variant_to_text(VARIANT *v, wchar_t *out, unsigned cap)
+{
+    if (V_VT(v) == VT_BSTR && V_BSTR(v) != NULL) {
+        (void)_snwprintf(out, cap, L"%s", V_BSTR(v));
+        return true;
+    }
+    if (V_VT(v) == VT_I4) {
+        (void)_snwprintf(out, cap, L"%ld", (long)V_I4(v));
+        return true;
+    }
+    if (V_VT(v) == VT_UI4) {
+        (void)_snwprintf(out, cap, L"%lu", (unsigned long)V_UI4(v));
+        return true;
+    }
+    return false;
+}
+
+/* Read one BIOS attribute by trying both classes Dell publishes it under. */
+static bool wmi_read_attr(DkmWmi *w, const wchar_t *name, wchar_t *value, unsigned cap,
+                          int *lower, int *upper)
+{
+    static const wchar_t *const classes[] = {L"IntegerAttribute", L"EnumerationAttribute"};
+    size_t i;
+
+    if (lower != NULL) {
+        *lower = 0;
+    }
+    if (upper != NULL) {
+        *upper = 0;
+    }
+
+    for (i = 0u; i < sizeof(classes) / sizeof(classes[0]); ++i) {
+        wchar_t query[160];
+        BSTR language;
+        BSTR query_bstr;
+        IEnumWbemClassObject *enumerator = NULL;
+        bool found = false;
+
+        (void)_snwprintf(query, 160, L"SELECT * FROM %s", classes[i]);
+        language = SysAllocString(L"WQL");
+        query_bstr = SysAllocString(query);
+        if (language == NULL || query_bstr == NULL) {
+            if (language != NULL) {
+                SysFreeString(language);
+            }
+            if (query_bstr != NULL) {
+                SysFreeString(query_bstr);
+            }
+            return false;
+        }
+
+        if (SUCCEEDED(IWbemServices_ExecQuery(w->services, language, query_bstr,
+                                              0x20L | 0x10L, NULL, &enumerator)) &&
+            enumerator != NULL) {
+            IWbemClassObject *object = NULL;
+            ULONG returned = 0u;
+            while (SUCCEEDED(IEnumWbemClassObject_Next(enumerator, 0xFFFFFFFFL, 1, &object,
+                                                        &returned)) &&
+                   object != NULL) {
+                VARIANT v_name, v_value;
+                VariantInit(&v_name);
+                VariantInit(&v_value);
+                if (SUCCEEDED(IWbemClassObject_Get(object, L"AttributeName", 0, &v_name,
+                                                    NULL, NULL)) &&
+                    V_VT(&v_name) == VT_BSTR && V_BSTR(&v_name) != NULL &&
+                    wcscmp(V_BSTR(&v_name), name) == 0) {
+                    if (SUCCEEDED(IWbemClassObject_Get(object, L"CurrentValue", 0, &v_value,
+                                                        NULL, NULL)) &&
+                        variant_to_text(&v_value, value, cap)) {
+                        found = true;
+                        if (lower != NULL || upper != NULL) {
+                            VARIANT v_lower, v_upper;
+                            VariantInit(&v_lower);
+                            VariantInit(&v_upper);
+                            if (lower != NULL &&
+                                SUCCEEDED(IWbemClassObject_Get(object, L"LowerBound", 0,
+                                                               &v_lower, NULL, NULL))) {
+                                if (V_VT(&v_lower) == VT_I4) {
+                                    *lower = (int)V_I4(&v_lower);
+                                } else if (V_VT(&v_lower) == VT_UI4) {
+                                    *lower = (int)V_UI4(&v_lower);
+                                }
+                            }
+                            if (upper != NULL &&
+                                SUCCEEDED(IWbemClassObject_Get(object, L"UpperBound", 0,
+                                                               &v_upper, NULL, NULL))) {
+                                if (V_VT(&v_upper) == VT_I4) {
+                                    *upper = (int)V_I4(&v_upper);
+                                } else if (V_VT(&v_upper) == VT_UI4) {
+                                    *upper = (int)V_UI4(&v_upper);
+                                }
+                            }
+                            VariantClear(&v_lower);
+                            VariantClear(&v_upper);
+                        }
+                    }
+                }
+                VariantClear(&v_name);
+                VariantClear(&v_value);
+                IWbemClassObject_Release(object);
+                object = NULL;
+                if (found) {
+                    break;
+                }
+            }
+            IEnumWbemClassObject_Release(enumerator);
+        }
+
+        SysFreeString(language);
+        SysFreeString(query_bstr);
+        if (found) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool wmi_has_set_method(DkmWmi *w)
+{
+    BSTR path = SysAllocString(DKM_INTERFACE_CLASS);
+    IWbemClassObject *class_object = NULL;
+    IWbemClassObject *in_signature = NULL;
+    bool ok = false;
+
+    if (path == NULL) {
+        return false;
+    }
+    if (SUCCEEDED(IWbemServices_GetObject(w->services, path, 0, NULL, &class_object, NULL)) &&
+        class_object != NULL) {
+        ok = SUCCEEDED(IWbemClassObject_GetMethod(class_object, L"SetAttribute", 0,
+                                                   &in_signature, NULL)) &&
+             in_signature != NULL;
+    }
+    if (in_signature != NULL) {
+        IWbemClassObject_Release(in_signature);
+    }
+    if (class_object != NULL) {
+        IWbemClassObject_Release(class_object);
+    }
+    SysFreeString(path);
+    return ok;
+}
+
+static bool put_uint32(IWbemClassObject *object, const wchar_t *name, unsigned value)
+{
+    VARIANT v;
+    bool ok;
+
+    VariantInit(&v);
+    V_VT(&v) = VT_UI4;
+    V_UI4(&v) = value;
+    ok = SUCCEEDED(IWbemClassObject_Put(object, name, 0, &v, CIM_UINT32));
+    VariantClear(&v);
+    return ok;
+}
+
+static bool put_bstr(IWbemClassObject *object, const wchar_t *name, const wchar_t *value)
+{
+    VARIANT v;
+    bool ok;
+
+    VariantInit(&v);
+    V_VT(&v) = VT_BSTR;
+    V_BSTR(&v) = SysAllocString(value);
+    if (V_BSTR(&v) == NULL) {
+        return false;
+    }
+    ok = SUCCEEDED(IWbemClassObject_Put(object, name, 0, &v, CIM_STRING));
+    VariantClear(&v);
+    return ok;
+}
+
+static bool put_empty_handle(IWbemClassObject *object)
+{
+    SAFEARRAYBOUND bound;
+    VARIANT v;
+    bool ok;
+
+    bound.lLbound = 0;
+    bound.cElements = 0;
+    VariantInit(&v);
+    V_VT(&v) = VT_ARRAY | VT_UI1;
+    V_ARRAY(&v) = SafeArrayCreate(VT_UI1, 1, &bound);
+    if (V_ARRAY(&v) == NULL) {
+        return false;
+    }
+    ok = SUCCEEDED(IWbemClassObject_Put(object, L"SecHandle", 0, &v, CIM_UINT8));
+    VariantClear(&v);
+    return ok;
+}
+
+/* One SetAttribute call. Returns false unless WMI reports Status == 0. */
+static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
+{
+    BSTR path = SysAllocString(DKM_INTERFACE_CLASS);
+    BSTR method_name = SysAllocString(L"SetAttribute");
+    IWbemClassObject *class_object = NULL;
+    IWbemClassObject *in_signature = NULL;
+    IWbemClassObject *in_params = NULL;
+    IWbemClassObject *out_params = NULL;
+    VARIANT status;
+    bool ok = false;
+    long code = -1;
+
+    if (path == NULL || method_name == NULL) {
+        if (path != NULL) {
+            SysFreeString(path);
+        }
+        if (method_name != NULL) {
+            SysFreeString(method_name);
+        }
+        return false;
+    }
+
+    do {
+        if (FAILED(IWbemServices_GetObject(w->services, path, 0, NULL, &class_object, NULL)) ||
+            class_object == NULL) {
+            break;
+        }
+        if (FAILED(IWbemClassObject_GetMethod(class_object, L"SetAttribute", 0, &in_signature,
+                                               NULL)) ||
+            in_signature == NULL) {
+            break;
+        }
+        if (FAILED(IWbemClassObject_SpawnInstance(in_signature, 0, &in_params)) ||
+            in_params == NULL) {
+            break;
+        }
+        if (!put_uint32(in_params, L"SecType", 0) ||
+            !put_uint32(in_params, L"SecHndCount", 0) ||
+            !put_empty_handle(in_params) ||
+            !put_bstr(in_params, L"AttributeName", name) ||
+            !put_bstr(in_params, L"AttributeValue", value)) {
+            break;
+        }
+        if (FAILED(IWbemServices_ExecMethod(w->services, path, method_name, 0, NULL,
+                                            in_params, &out_params, NULL)) ||
+            out_params == NULL) {
+            break;
+        }
+        VariantInit(&status);
+        if (SUCCEEDED(IWbemClassObject_Get(out_params, L"Status", 0, &status, NULL, NULL))) {
+            if (V_VT(&status) == VT_I4) {
+                code = V_I4(&status);
+            } else if (V_VT(&status) == VT_UI4) {
+                code = (long)V_UI4(&status);
+            }
+        }
+        VariantClear(&status);
+        ok = (code == 0);
+        if (!ok) {
+            wchar_t message[192];
+            (void)_snwprintf(message, 192, L"SetAttribute(%s) failed with status %ld", name,
+                             code);
+            report_error(message);
+        }
+    } while (false);
+
+    if (out_params != NULL) {
+        IWbemClassObject_Release(out_params);
+    }
+    if (in_params != NULL) {
+        IWbemClassObject_Release(in_params);
+    }
+    if (in_signature != NULL) {
+        IWbemClassObject_Release(in_signature);
+    }
+    if (class_object != NULL) {
+        IWbemClassObject_Release(class_object);
+    }
+    SysFreeString(method_name);
+    SysFreeString(path);
+    return ok;
+}
+
+static bool parse_percent(const wchar_t *text, int *out)
+{
+    wchar_t *end = NULL;
+    long value;
+
+    if (text == NULL || text[0] == L'\0') {
+        return false;
+    }
+    value = wcstol(text, &end, 10);
+    if (end == text || *end != L'\0' || value < 0 || value > 100) {
+        return false;
+    }
+    *out = (int)value;
+    return true;
+}
+
+static bool read_state_with(DkmWmi *w, DknChargeState *out)
+{
+    wchar_t mode[64] = {0};
+    wchar_t start[32] = {0};
+    wchar_t stop[32] = {0};
+
+    memset(out, 0, sizeof(*out));
+    if (!wmi_read_attr(w, DKM_MODE_ATTR, mode, 64, NULL, NULL) ||
+        !wmi_read_attr(w, DKM_START_ATTR, start, 32, NULL, NULL) ||
+        !wmi_read_attr(w, DKM_STOP_ATTR, stop, 32, NULL, NULL)) {
+        return false;
+    }
+    (void)WideCharToMultiByte(CP_UTF8, 0, mode, -1, out->mode, sizeof(out->mode), NULL, NULL);
+    return parse_percent(start, &out->start_pct) && parse_percent(stop, &out->stop_pct);
+}
+
+static bool dell_read_state(DknChargeState *out)
+{
+    DkmWmi w;
+    bool ok;
+
+    if (!wmi_connect(&w)) {
+        return false;
+    }
+    ok = read_state_with(&w, out);
+    wmi_disconnect(&w);
+    return ok;
+}
+
+static bool dell_detect(void)
+{
+    DkmWmi w;
+    DknChargeState state;
+    bool ok;
+
+    if (!is_dell_machine()) {
+        return false;
+    }
+    if (!wmi_connect(&w)) {
+        return false;
+    }
+    ok = wmi_has_set_method(&w) && read_state_with(&w, &state);
+    wmi_disconnect(&w);
+    return ok;
+}
+
+static bool load_backup(DellBackup *b)
+{
+    WCHAR path[MAX_PATH];
+    WCHAR saved[16] = {0};
+    WCHAR mode[64] = {0};
+
+    memset(b, 0, sizeof(*b));
+    if (!dkn_data_path(path, MAX_PATH, L"config.ini")) {
+        return false;
+    }
+    (void)GetPrivateProfileStringW(L"DellBackup", L"Saved", L"0", saved, 16, path);
+    if (wcscmp(saved, L"1") != 0) {
+        return false;
+    }
+    (void)GetPrivateProfileStringW(L"DellBackup", L"Mode", L"Standard", mode, 64, path);
+    b->saved = true;
+    wcsncpy(b->mode, mode, 63);
+    b->start = GetPrivateProfileIntW(L"DellBackup", L"Start", 50, path);
+    b->stop = GetPrivateProfileIntW(L"DellBackup", L"Stop", 80, path);
+    return true;
+}
+
+static void write_backup(const DellBackup *b)
+{
+    WCHAR path[MAX_PATH];
+    WCHAR value[32];
+
+    if (!dkn_data_path(path, MAX_PATH, L"config.ini")) {
+        return;
+    }
+    (void)WritePrivateProfileStringW(L"DellBackup", L"Saved", L"1", path);
+    (void)WritePrivateProfileStringW(L"DellBackup", L"Mode", b->mode, path);
+    (void)_snwprintf(value, 32, L"%d", b->start);
+    (void)WritePrivateProfileStringW(L"DellBackup", L"Start", value, path);
+    (void)_snwprintf(value, 32, L"%d", b->stop);
+    (void)WritePrivateProfileStringW(L"DellBackup", L"Stop", value, path);
+}
+
+static void clear_backup(void)
+{
+    WCHAR path[MAX_PATH];
+    if (dkn_data_path(path, MAX_PATH, L"config.ini")) {
+        (void)WritePrivateProfileStringW(L"DellBackup", L"Saved", L"0", path);
+    }
+}
+
+/* Write thresholds in an order that never violates the 5% gap. */
+static bool write_thresholds(DkmWmi *w, int old_start, int new_start, int old_stop, int new_stop)
+{
+    WCHAR value[16];
+    bool ok = true;
+
+    (void)_snwprintf(value, 16, L"%d", new_stop);
+    (void)_snwprintf(value, 16, L"%d", new_start);
+    if (new_start > old_start) {
+        if (new_stop != old_stop) {
+            (void)_snwprintf(value, 16, L"%d", new_stop);
+            ok = wmi_set_attr(w, DKM_STOP_ATTR, value);
+        }
+        if (ok) {
+            (void)_snwprintf(value, 16, L"%d", new_start);
+            ok = wmi_set_attr(w, DKM_START_ATTR, value);
+        }
+    } else {
+        if (new_start != old_start) {
+            (void)_snwprintf(value, 16, L"%d", new_start);
+            ok = wmi_set_attr(w, DKM_START_ATTR, value);
+        }
+        if (ok && new_stop != old_stop) {
+            (void)_snwprintf(value, 16, L"%d", new_stop);
+            ok = wmi_set_attr(w, DKM_STOP_ATTR, value);
+        }
+    }
+    return ok;
+}
+
+static bool verify_state(DkmWmi *w, int expected_start, int expected_stop,
+                         const wchar_t *expected_mode)
+{
+    DknChargeState state;
+    WCHAR mode_wide[64] = {0};
+
+    if (!read_state_with(w, &state)) {
+        report_error(L"Could not read back charge settings after write");
+        return false;
+    }
+    if (state.start_pct != expected_start || state.stop_pct != expected_stop) {
+        wchar_t message[192];
+        (void)_snwprintf(message, 192,
+                         L"Charge threshold read-back mismatch: got %d/%d, expected %d/%d",
+                         state.start_pct, state.stop_pct, expected_start, expected_stop);
+        report_error(message);
+        return false;
+    }
+    if (expected_mode != NULL) {
+        (void)MultiByteToWideChar(CP_UTF8, 0, state.mode, -1, mode_wide, 64);
+        if (wcscmp(mode_wide, expected_mode) != 0) {
+            wchar_t message[192];
+            (void)_snwprintf(message, 192,
+                             L"Charge mode read-back mismatch: got %s, expected %s", mode_wide,
+                             expected_mode);
+            report_error(message);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void clamp_for_dell(int *start, int *stop)
+{
+    if (*start < DELL_START_MIN) {
+        *start = DELL_START_MIN;
+    }
+    if (*start > DELL_START_MAX) {
+        *start = DELL_START_MAX;
+    }
+    if (*stop < DELL_STOP_MIN) {
+        *stop = DELL_STOP_MIN;
+    }
+    if (*stop > DELL_STOP_MAX) {
+        *stop = DELL_STOP_MAX;
+    }
+    if (*stop - *start < DELL_MIN_GAP) {
+        if (*start + DELL_MIN_GAP <= DELL_STOP_MAX) {
+            *stop = *start + DELL_MIN_GAP;
+        } else {
+            *start = *stop - DELL_MIN_GAP;
+        }
+    }
+}
+
+/* Apply the stored thresholds and switch the BIOS into Custom mode. */
+static bool apply_limits(void)
+{
+    DkmWmi w;
+    DknChargeState current;
+    DellBackup backup;
+    int start = g_start;
+    int stop = g_stop;
+    bool ok;
+
+    clamp_for_dell(&start, &stop);
+    if (start < 20 || start > 100 || stop < 20 || stop > 100 || start >= stop) {
+        report_error(L"Refusing invalid charge thresholds");
+        return false;
+    }
+    if (!wmi_connect(&w)) {
+        return false;
+    }
+
+    ok = read_state_with(&w, &current);
+    if (ok) {
+        memset(&backup, 0, sizeof(backup));
+        if (!load_backup(&backup)) {
+            WCHAR mode_wide[64] = {0};
+            (void)MultiByteToWideChar(CP_UTF8, 0, current.mode, -1, mode_wide, 64);
+            backup.saved = true;
+            wcsncpy(backup.mode, mode_wide, 63);
+            backup.start = current.start_pct;
+            backup.stop = current.stop_pct;
+            write_backup(&backup);
+        }
+        ok = write_thresholds(&w, current.start_pct, start, current.stop_pct, stop) &&
+             wmi_set_attr(&w, DKM_MODE_ATTR, L"Custom");
+        if (ok) {
+            ok = verify_state(&w, start, stop, L"Custom");
+        }
+    }
+    wmi_disconnect(&w);
+    return ok;
+}
+
+static bool dell_set_thresholds(int stop_pct, int start_pct)
+{
+    /* Hard safety rule before Dell's own documented ranges are applied. */
+    if (stop_pct < 20 || stop_pct > 100 || start_pct < 20 || start_pct > 100 ||
+        start_pct >= stop_pct) {
+        report_error(L"Refusing thresholds outside 20..100 or with start >= stop");
+        return false;
+    }
+    g_start = start_pct;
+    g_stop = stop_pct;
+    return true;
+}
+
+static bool dell_restore_original(void)
+{
+    DkmWmi w;
+    DellBackup backup;
+    DknChargeState current;
+    bool ok;
+
+    if (!load_backup(&backup)) {
+        return true;
+    }
+    clamp_for_dell(&backup.start, &backup.stop);
+    if (!wmi_connect(&w)) {
+        return false;
+    }
+    ok = read_state_with(&w, &current);
+    if (ok) {
+        ok = write_thresholds(&w, current.start_pct, backup.start, current.stop_pct,
+                              backup.stop) &&
+             wmi_set_attr(&w, DKM_MODE_ATTR, backup.mode);
+        if (ok) {
+            ok = verify_state(&w, backup.start, backup.stop, backup.mode);
+        }
+    }
+    wmi_disconnect(&w);
+    if (ok) {
+        clear_backup();
+    }
+    return ok;
+}
+
+static bool dell_set_charge_inhibit(bool inhibit)
+{
+    if (inhibit) {
+        return apply_limits();
+    }
+    return dell_restore_original();
+}
+
+const DknBackend dkn_dell_wmi_backend = {
+    "Dell WMI (BIOS attributes)",
+    true,
+    dell_detect,
+    dell_set_charge_inhibit,
+    dell_set_thresholds,
+    dell_restore_original,
+    dell_read_state
+};
