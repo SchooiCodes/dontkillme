@@ -1,5 +1,5 @@
 #include <stdio.h>
-#include <string.h>
+#include <wchar.h>
 #include <windows.h>
 #include <shellapi.h>
 
@@ -8,7 +8,7 @@
 #include "settings.h"
 
 #define WM_TRAY_ICON (WM_APP + 1)
-#define TRAY_CLASS "DontKillMe_TrayWindow"
+#define TRAY_CLASS L"DontKillMe_TrayWindow"
 #define TRAY_ID 1u
 
 enum {
@@ -26,10 +26,10 @@ static const int k_start_presets[] = {5, 10, 15, 20, 25, 30};
 
 static App *g_app = NULL;
 
-static void append_menu(HMENU menu, bool checked, UINT id, const char *label)
+static void append_menu(HMENU menu, bool checked, UINT id, const wchar_t *label)
 {
     UINT flags = MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED);
-    AppendMenuA(menu, flags, id, label);
+    AppendMenuW(menu, flags, id, label);
 }
 
 static HMENU make_percent_submenu(const int *values, size_t count, int current, UINT first_id)
@@ -41,8 +41,8 @@ static HMENU make_percent_submenu(const int *values, size_t count, int current, 
         return NULL;
     }
     for (i = 0u; i < count; ++i) {
-        char label[32];
-        (void)snprintf(label, sizeof(label), "%d%%", values[i]);
+        wchar_t label[32];
+        (void)_snwprintf(label, 32, L"%d%%", values[i]);
         append_menu(sub, values[i] == current, first_id + (UINT)i, label);
     }
     return sub;
@@ -59,34 +59,34 @@ static void show_context_menu(HWND hwnd, App *app)
         return;
     }
 
-    append_menu(menu, app->settings.global_on, IDM_GLOBAL, "Global On/Off");
-    AppendMenuA(menu, MF_SEPARATOR, 0u, NULL);
-    append_menu(menu, app->settings.stop_enabled, IDM_STOP_ENABLE, "Level Stop: On/Off");
+    append_menu(menu, app->settings.global_on, IDM_GLOBAL, L"Global On/Off");
+    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
+    append_menu(menu, app->settings.stop_enabled, IDM_STOP_ENABLE, L"Level Stop: On/Off");
 
     stop_sub = make_percent_submenu(k_stop_presets,
                                     sizeof(k_stop_presets) / sizeof(k_stop_presets[0]),
                                     app->settings.stop_pct, IDM_STOP_PCT_FIRST);
     if (stop_sub != NULL) {
-        AppendMenuA(menu, MF_POPUP | MF_STRING, (UINT_PTR)stop_sub, "Level Stop percent");
+        AppendMenuW(menu, MF_POPUP | MF_STRING, (UINT_PTR)stop_sub, L"Level Stop percent");
     }
 
-    append_menu(menu, app->settings.start_enabled, IDM_START_ENABLE, "Level Start: On/Off");
+    append_menu(menu, app->settings.start_enabled, IDM_START_ENABLE, L"Level Start: On/Off");
     start_sub = make_percent_submenu(k_start_presets,
                                      sizeof(k_start_presets) / sizeof(k_start_presets[0]),
                                      app->settings.start_pct, IDM_START_PCT_FIRST);
     if (start_sub != NULL) {
-        AppendMenuA(menu, MF_POPUP | MF_STRING, (UINT_PTR)start_sub, "Level Start percent");
+        AppendMenuW(menu, MF_POPUP | MF_STRING, (UINT_PTR)start_sub, L"Level Start percent");
     }
 
-    append_menu(menu, app->settings.autostop_on, IDM_AUTOSTOP, "Auto Stop: On/Off");
-    AppendMenuA(menu, MF_SEPARATOR, 0u, NULL);
-    append_menu(menu, false, IDM_EXIT, "Exit");
+    append_menu(menu, app->settings.autostop_on, IDM_AUTOSTOP, L"Auto Stop: On/Off");
+    AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
+    append_menu(menu, false, IDM_EXIT, L"Exit");
 
     if (GetCursorPos(&pt)) {
         SetForegroundWindow(hwnd);
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, NULL);
         /* Standard workaround: a posted null message lets the menu close. */
-        PostMessageA(hwnd, WM_NULL, 0, 0);
+        PostMessageW(hwnd, WM_NULL, 0, 0);
     }
     DestroyMenu(menu);
 }
@@ -176,7 +176,7 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
 
     default:
-        return DefWindowProcA(hwnd, msg, wp, lp);
+        return DefWindowProcW(hwnd, msg, wp, lp);
     }
     return 0;
 }
@@ -184,7 +184,7 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 bool dkn_tray_init(void *hinst, struct App *app)
 {
     HINSTANCE instance = (HINSTANCE)hinst;
-    WNDCLASSEXA wc;
+    WNDCLASSEXW wc;
     HWND hwnd;
 
     g_app = app;
@@ -194,12 +194,12 @@ bool dkn_tray_init(void *hinst, struct App *app)
     wc.lpfnWndProc = tray_wnd_proc;
     wc.hInstance = instance;
     wc.lpszClassName = TRAY_CLASS;
-    if (RegisterClassExA(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+    if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return false;
     }
 
     /* A hidden top-level window (not HWND_MESSAGE) receives power broadcasts. */
-    hwnd = CreateWindowExA(0, TRAY_CLASS, "Don't Kill Me", 0, 0, 0, 0, 0, NULL,
+    hwnd = CreateWindowExW(0, TRAY_CLASS, L"Don't Kill Me", 0, 0, 0, 0, 0, NULL,
                            NULL, instance, NULL);
     if (hwnd == NULL) {
         return false;
@@ -212,10 +212,11 @@ bool dkn_tray_init(void *hinst, struct App *app)
     app->nid.uID = TRAY_ID;
     app->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     app->nid.uCallbackMessage = WM_TRAY_ICON;
-    app->nid.hIcon = LoadIconA(NULL, IDI_APPLICATION);
-    (void)snprintf(app->nid.szTip, sizeof(app->nid.szTip), "Don't Kill Me");
+    /* IDI_APPLICATION is a resource ordinal, not a string. */
+    app->nid.hIcon = LoadIconW(NULL, (LPCWSTR)(ULONG_PTR)32512);
+    (void)_snwprintf(app->nid.szTip, 128, L"Don't Kill Me");
 
-    if (!Shell_NotifyIconA(NIM_ADD, &app->nid)) {
+    if (!Shell_NotifyIconW(NIM_ADD, &app->nid)) {
         DestroyWindow(hwnd);
         app->hwnd = NULL;
         return false;
@@ -230,7 +231,7 @@ void dkn_tray_cleanup(struct App *app)
         return;
     }
     if (app->hwnd != NULL) {
-        Shell_NotifyIconA(NIM_DELETE, &app->nid);
+        Shell_NotifyIconW(NIM_DELETE, &app->nid);
         DestroyWindow(app->hwnd);
         app->hwnd = NULL;
     }
@@ -239,43 +240,41 @@ void dkn_tray_cleanup(struct App *app)
 
 void dkn_tray_update_tip(struct App *app)
 {
-    const char *ac_text;
-    char battery_text[32];
+    wchar_t battery_text[32];
 
     if (app == NULL || app->hwnd == NULL) {
         return;
     }
 
     if (!app->have_battery) {
-        (void)snprintf(battery_text, sizeof(battery_text), "unknown");
+        (void)_snwprintf(battery_text, 32, L"unknown");
     } else {
-        (void)snprintf(battery_text, sizeof(battery_text), "%d%% (%s)", app->battery.percent,
-                       app->battery.ac ? "AC" : "Battery");
+        (void)_snwprintf(battery_text, 32, L"%d%% (%s)", app->battery.percent,
+                         app->battery.ac ? L"AC" : L"Battery");
     }
-    ac_text = battery_text;
 
-    (void)snprintf(app->nid.szTip, sizeof(app->nid.szTip),
-                   "Don't Kill Me\nGlobal:%s Stop:%s %d%%\nStart:%s %d%% Auto:%s\n"
-                   "Battery:%s\nBackend:%s",
-                   app->settings.global_on ? "On" : "Off",
-                   app->settings.stop_enabled ? "On" : "Off", app->settings.stop_pct,
-                   app->settings.start_enabled ? "On" : "Off", app->settings.start_pct,
-                   app->settings.autostop_on ? "On" : "Off", ac_text,
-                   dkn_controller_name(app->controller));
+    (void)_snwprintf(app->nid.szTip, 128,
+                     L"Don't Kill Me\nGlobal:%s Stop:%s %d%%\nStart:%s %d%% Auto:%s\n"
+                     L"Battery:%s\nBackend:%S",
+                     app->settings.global_on ? L"On" : L"Off",
+                     app->settings.stop_enabled ? L"On" : L"Off", app->settings.stop_pct,
+                     app->settings.start_enabled ? L"On" : L"Off", app->settings.start_pct,
+                     app->settings.autostop_on ? L"On" : L"Off", battery_text,
+                     dkn_controller_name(app->controller));
     app->nid.uFlags = NIF_TIP;
-    (void)Shell_NotifyIconA(NIM_MODIFY, &app->nid);
+    (void)Shell_NotifyIconW(NIM_MODIFY, &app->nid);
     app->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
 }
 
-void dkn_tray_balloon(struct App *app, const char *title, const char *text)
+void dkn_tray_balloon(struct App *app, const wchar_t *title, const wchar_t *text)
 {
     if (app == NULL || app->hwnd == NULL) {
         return;
     }
-    (void)snprintf(app->nid.szInfoTitle, sizeof(app->nid.szInfoTitle), "%s", title);
-    (void)snprintf(app->nid.szInfo, sizeof(app->nid.szInfo), "%s", text);
+    (void)_snwprintf(app->nid.szInfoTitle, 64, L"%s", title);
+    (void)_snwprintf(app->nid.szInfo, 256, L"%s", text);
     app->nid.dwInfoFlags = NIIF_INFO;
     app->nid.uFlags = NIF_INFO;
-    (void)Shell_NotifyIconA(NIM_MODIFY, &app->nid);
+    (void)Shell_NotifyIconW(NIM_MODIFY, &app->nid);
     app->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
 }

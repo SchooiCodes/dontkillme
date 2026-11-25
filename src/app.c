@@ -18,11 +18,11 @@ static void apply_decision(App *app, DknDecision d)
     /* The notify-only backend cannot change hardware, so it instructs the user. */
     if (!dkn_controller_supported(app->controller)) {
         if (d.notify_unplug) {
-            dkn_tray_balloon(app, "Unplug now",
-                             "Charge reached the stop level. Unplug to protect the battery.");
+            dkn_tray_balloon(app, L"Unplug now",
+                             L"Charge reached the stop level. Unplug to protect the battery.");
         } else if (d.notify_plug) {
-            dkn_tray_balloon(app, "Plug back in",
-                             "Charge dropped to the resume level. Reconnect AC power.");
+            dkn_tray_balloon(app, L"Plug back in",
+                             L"Charge dropped to the resume level. Reconnect AC power.");
         }
     }
 }
@@ -33,7 +33,7 @@ static void log_usage(App *app)
 
     /* The 60 s timer drives samples; power broadcasts must not inflate the log. */
     if (app->last_sample_epoch == 0 || now_epoch - app->last_sample_epoch >= 60) {
-        if (app->log_path[0] != '\0') {
+        if (app->log_path[0] != L'\0') {
             (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
                                    app->battery.ac, "SAMPLE");
         }
@@ -42,7 +42,7 @@ static void log_usage(App *app)
 
     if (app->have_last_ac && app->battery.ac != app->last_ac) {
         const char *event = app->battery.ac ? "PLUG" : "UNPLUG";
-        if (app->log_path[0] != '\0') {
+        if (app->log_path[0] != L'\0') {
             (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
                                    app->battery.ac, event);
         }

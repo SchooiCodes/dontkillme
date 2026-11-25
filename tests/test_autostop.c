@@ -1,6 +1,7 @@
 /* Auto Stop harness: simulated unplug sequences, histogram and log parsing. */
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "../src/autostop.h"
 #include "../src/model.h"
@@ -96,14 +97,14 @@ static void test_insufficient_data(void)
 
 static void test_log_roundtrip(void)
 {
-    const char *path = "test_autostop.log";
+    const wchar_t *path = L"test_autostop.log";
     DknHist h;
     DknPrediction pred;
     DknTime now = make_time(11, 30, 7, 1);
     DknTime sample = make_time(11, 16, 8, 1);
     DknTime later = make_time(11, 23, 8, 1);
     int i;
-    FILE *existing = fopen(path, "w");
+    FILE *existing = _wfopen(path, L"w");
 
     printf("\n== Log file round-trip ==\n");
     if (existing == NULL) {
@@ -122,7 +123,7 @@ static void test_log_roundtrip(void)
     check(h.total == 8u, "SAMPLE lines ignored, 8 UNPLUG lines counted");
     (void)dkn_autostop_predict(&h, &now, &pred);
     check(pred.ready && pred.unplug_within_2h, "logged history predicts Monday unplug");
-    (void)remove(path);
+    (void)_wremove(path);
 }
 
 int main(void)

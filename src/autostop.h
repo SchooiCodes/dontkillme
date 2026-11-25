@@ -24,10 +24,11 @@ void dkn_hist_add_unplug(DknHist *h, const DknTime *t);
 time_t dkn_time_epoch(const DknTime *t);
 
 /* Append one event line to the log. event is an internal constant. */
-bool dkn_autostop_log(const char *path, const DknTime *t, int pct, bool ac, const char *event);
+bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac,
+                      const char *event);
 
 /* Rebuild the histogram from the log; returns false when the file is absent. */
-bool dkn_hist_load(DknHist *h, const char *path);
+bool dkn_hist_load(DknHist *h, const wchar_t *path);
 
 /* Ready requires >=7 logged unplugs spanning >=7 days. */
 bool dkn_autostop_predict(const DknHist *h, const DknTime *now, DknPrediction *out);

@@ -1,6 +1,8 @@
 #ifndef DKN_SETTINGS_H
 #define DKN_SETTINGS_H
 
+#include <windows.h>
+
 #include "model.h"
 
 /* Load %APPDATA%\DontKillMe\config.ini, applying defaults and normalizing. */
@@ -10,7 +12,7 @@ void dkn_settings_load(DknSettings *s);
 void dkn_settings_save(const DknSettings *s);
 
 /* Build the application data directory and a file path inside it. */
-bool dkn_app_dir(char *out, unsigned cap);
-bool dkn_data_path(char *out, unsigned cap, const char *filename);
+bool dkn_app_dir(WCHAR *out, unsigned cap);
+bool dkn_data_path(WCHAR *out, unsigned cap, const WCHAR *filename);
 
 #endif /* DKN_SETTINGS_H */

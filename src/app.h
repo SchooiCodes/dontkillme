@@ -13,7 +13,7 @@
 typedef struct App {
     HINSTANCE hinst;
     HWND hwnd;
-    NOTIFYICONDATA nid;
+    NOTIFYICONDATAW nid;
     HANDLE single_instance;
     DknSettings settings;
     DknBattery battery;
@@ -22,7 +22,7 @@ typedef struct App {
     DknController *controller;
     bool have_battery;
     DknHist hist;
-    char log_path[MAX_PATH];
+    WCHAR log_path[MAX_PATH];
     time_t last_sample_epoch;
     bool last_ac;
     bool have_last_ac;

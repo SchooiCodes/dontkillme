@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #define SECONDS_PER_DAY ((time_t)86400)
 #define MIN_UNPLUGS 7u
@@ -72,9 +73,9 @@ void dkn_hist_add_unplug(DknHist *h, const DknTime *t)
     }
 }
 
-bool dkn_autostop_log(const char *path, const DknTime *t, int pct, bool ac, const char *event)
+bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac, const char *event)
 {
-    FILE *f = fopen(path, "a");
+    FILE *f = _wfopen(path, L"a");
     if (f == NULL) {
         return false;
     }
@@ -83,14 +84,14 @@ bool dkn_autostop_log(const char *path, const DknTime *t, int pct, bool ac, cons
     return fclose(f) == 0;
 }
 
-bool dkn_hist_load(DknHist *h, const char *path)
+bool dkn_hist_load(DknHist *h, const wchar_t *path)
 {
     FILE *f;
     char line[256];
     bool any = false;
 
     dkn_hist_init(h);
-    f = fopen(path, "r");
+    f = _wfopen(path, L"r");
     if (f == NULL) {
         return false;
     }

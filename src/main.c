@@ -39,10 +39,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     dkn_hist_init(&app.hist);
     app.last_sample_epoch = 0;
     app.have_last_ac = false;
-    if (dkn_data_path(app.log_path, sizeof(app.log_path), "activity.log")) {
+    if (dkn_data_path(app.log_path, MAX_PATH, L"activity.log")) {
         (void)dkn_hist_load(&app.hist, app.log_path);
     } else {
-        app.log_path[0] = '\0';
+        app.log_path[0] = L'\0';
     }
 
     if (!dkn_tray_init(hInst, &app)) {
@@ -56,9 +56,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     (void)SetTimer(app.hwnd, DKN_SAMPLE_TIMER_ID, DKN_SAMPLE_PERIOD_MS, NULL);
     dkn_app_refresh(&app);
 
-    while ((result = GetMessageA(&msg, NULL, 0, 0)) > 0) {
+    while ((result = GetMessageW(&msg, NULL, 0, 0)) > 0) {
         TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+        DispatchMessageW(&msg);
     }
 
     (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
