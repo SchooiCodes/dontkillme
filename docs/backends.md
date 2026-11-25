@@ -68,6 +68,92 @@ attributes. Therefore no value is assumed: the backend probes for
 machine and refuses to load if any is missing or unreadable. No IOCTL code,
 ACPI method or registry key was invented.
 
+### Read-only diagnosis on the actual Inspiron 15 3520 (2026-11-25)
+
+All commands below were **read-only**: namespace/class enumeration and instance
+queries. No `SetAttribute` call, no config change and no other write was made.
+
+Machine identity (read-only): `Win32_ComputerSystem` and SMBIOS both report
+`Manufacturer = Dell Inc.`, `Model = Inspiron 15 3520`. The session ran as a
+medium-integrity, non-elevated user (`BUILTIN\Administrators` appears only as a
+deny-only group).
+
+**Namespaces.** 135 namespaces were found under `root`. The relevant ones are:
+
+```
+root\dcim
+root\dcim\sysman
+root\dcim\sysman\biosattributes
+root\dcim\sysman\diagnostics
+root\dcim\sysman\iq
+root\dcim\sysman\wmisecurity
+root\Dell                       (namespace exists; class queries access-denied)
+```
+
+**Classes.** `root\dcim` and `root\dcim\sysman` each expose only the 65 built-in
+system/meta classes; no `DCIM_*` provider classes are visible. The
+`biosattributes` namespace exposes 72 classes, including:
+
+```
+BIOSAttributeInterface
+BootOrder
+CollectionAttribute
+EnumerationAttribute
+IntegerAttribute
+SetBootOrder
+StringAttribute
+```
+
+There is **no class named `BIOSEnumeration`** in any `root\dcim` namespace. The
+enumeration class is `EnumerationAttribute`.
+
+**`BIOSAttributeInterface`** properties: `Active` (Boolean), `InstanceName`
+(String). Methods:
+
+```
+SetDefaultValue(AttributeName:String, SecHandle:UInt8Array, SecHndCount:UInt32, SecType:UInt32, Status:SInt32)
+SetDefaultValues(AttributeCount:UInt32, AttributeNames:StringArray, SecHandle:UInt8Array, SecHndCount:UInt32, SecType:UInt32, Status:SInt32)
+SetBIOSDefaults(DefaultType:UInt8, SecHandle:UInt8Array, SecHndCount:UInt32, SecType:UInt32, Status:SInt32)
+SetAttribute(AttributeName:String, AttributeValue:String, SecHandle:UInt8Array, SecHndCount:UInt32, SecType:UInt32, Status:SInt32)
+SetAttributes(AttributeCount:UInt32, AttributeNames:StringArray, AttributeValueNames:StringArray, SecHandle:UInt8Array, SecHndCount:UInt32, SecType:UInt32, Status:SInt32)
+GetHelpString(AttributeName:String, HelpStrCount:UInt32, HelpString:UInt8Array, LangCode:String, Status:SInt32)
+```
+
+The parameter names match what the backend supplies; WMI binds by name, so the
+different declaration order is harmless.
+
+**`EnumerationAttribute`** properties: `AttributeName` (String), `CurrentValue`
+(String), `DefaultValue`, `DisplayName`, `DisplayNameLangCode`, `InstanceName`,
+`Modifiers`, `PossibleValue` (StringArray), `PossibleValueCount` (UInt32),
+`ReadOnly` (UInt32), `ValueModifierCount`, `ValueModifiers`.
+**`IntegerAttribute`** properties: `AttributeName`, `CurrentValue` (UInt32),
+`DefaultValue`, `LowerBound`, `UpperBound`, `ScalarIncrement`, `ReadOnly`, plus
+display-name fields. This matches the backend's assumptions.
+
+**Instance access is denied.** Every instance query in the `dcim` namespaces
+failed with `Access denied`, including `EnumerationAttribute`,
+`IntegerAttribute`, `StringAttribute`, `CollectionAttribute`, `BootOrder`,
+`BIOSAttributeInterface`, `PasswordObject` (wmisecurity) and `LegacyDiags`
+(diagnostics). Both `Get-CimInstance` and the legacy `System.Management`
+searcher failed identically. `__Namespace` instances in `root\dcim\sysman` were
+readable (4 children).
+
+**Result for `PrimaryBattChargeCfg`: UNKNOWN, not absent.** Because the
+attribute instances cannot be read without elevation, this diagnosis cannot
+confirm whether `PrimaryBattChargeCfg`, `CustomChargeStart` or
+`CustomChargeStop` exist on this BIOS. The `detect()` result of `NO` is caused
+by the `Access denied` on instance queries, not by a missing namespace or class.
+
+Supporting observation: no Dell Command | Monitor or Dell Power Manager
+installation or service was found (only Dell SupportAssist OS Recovery Plugin
+and Dell Connected Service Delivery SubAgent). The provider classes are
+registered, but their instances are ACL-restricted.
+
+**Conclusion:** the documented interface is **present but not readable from a
+non-elevated process**. No write was attempted. The next read-only step would be
+to repeat the instance queries from an elevated (admin) PowerShell session; that
+requires user consent for the UAC prompt and has not been done here.
+
 ### Safety contract
 
 - `detect()` performs reads only (WMI queries and `GetObject`). It never calls
