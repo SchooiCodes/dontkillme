@@ -1,11 +1,84 @@
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 #include <windows.h>
+#include <shellapi.h>
 
 #include "app.h"
 #include "backends/controller.h"
 #include "settings.h"
 #include "tray.h"
+
+static void attach_console(void)
+{
+    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode = 0;
+
+    /* Already attached to a console, or stdout redirected (pipe/file): leave it alone. */
+    if (output != INVALID_HANDLE_VALUE &&
+        (GetConsoleMode(output, &mode) || GetFileType(output) == FILE_TYPE_PIPE)) {
+        return;
+    }
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) {
+        (void)AllocConsole();
+    }
+    (void)freopen("CONOUT$", "w", stdout);
+    (void)freopen("CONERR$", "w", stderr);
+}
+
+/* Read-only diagnostic. Calls detect() but never SetAttribute or any write. */
+static int run_probe(void)
+{
+    DknBackendProbe probes[4];
+    DknController *controller;
+    DknChargeState state;
+    int count;
+    int i;
+
+    attach_console();
+    printf("Don't Kill Me -- backend probe (read-only)\n");
+
+    count = dkn_controller_probe_all(probes, 4);
+    for (i = 0; i < count; ++i) {
+        printf("  %-32s detect=%-3s  %s\n", probes[i].name,
+               probes[i].detected ? "YES" : "NO", probes[i].detail);
+    }
+
+    controller = dkn_controller_create();
+    if (controller == NULL) {
+        printf("Selected backend: unavailable\n");
+        return 1;
+    }
+    printf("Selected backend: %s\n", dkn_controller_name(controller));
+    if (dkn_controller_read_state(controller, &state)) {
+        printf("Current charge limit: mode=%s start=%d%% stop=%d%%\n", state.mode,
+               state.start_pct, state.stop_pct);
+    } else {
+        printf("Current charge limit: unavailable (no hardware control)\n");
+    }
+    dkn_controller_destroy(controller);
+    return 0;
+}
+
+static bool has_flag(const wchar_t *wanted)
+{
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    bool found = false;
+    int i;
+
+    if (argv == NULL) {
+        return false;
+    }
+    for (i = 1; i < argc; ++i) {
+        if (_wcsicmp(argv[i], wanted) == 0) {
+            found = true;
+            break;
+        }
+    }
+    LocalFree(argv);
+    return found;
+}
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cmd)
 {
@@ -16,6 +89,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     (void)hPrev;
     (void)cmd_line;
     (void)show_cmd;
+
+    if (has_flag(L"--probe")) {
+        return run_probe();
+    }
 
     memset(&app, 0, sizeof(app));
     app.hinst = hInst;
