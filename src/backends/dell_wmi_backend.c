@@ -18,6 +18,7 @@
 #include <oleauto.h>
 
 #include "backend.h"
+#include "params.h"
 #include "result.h"
 #include "../settings.h"
 
@@ -319,52 +320,66 @@ static bool wmi_has_set_method(DkmWmi *w)
     return ok;
 }
 
-static HRESULT put_uint32(IWbemClassObject *object, const wchar_t *name, unsigned value)
+typedef struct {
+    IWbemClassObject *object;
+    DkmDiag *diag;
+    const char **failed_step;
+    char failed_label[64];
+} DkmParamContext;
+
+/* Build the VARIANT described by the spec and Put it into the method instance. */
+static bool param_sink(void *ctx, const DkmParam *param)
 {
+    DkmParamContext *c = (DkmParamContext *)ctx;
     VARIANT v;
     HRESULT hr;
 
     VariantInit(&v);
-    V_VT(&v) = VT_UI4;
-    V_UI4(&v) = value;
-    hr = IWbemClassObject_Put(object, name, 0, &v, CIM_UINT32);
-    VariantClear(&v);
-    return hr;
-}
-
-static HRESULT put_bstr(IWbemClassObject *object, const wchar_t *name, const wchar_t *value)
-{
-    VARIANT v;
-    HRESULT hr;
-
-    VariantInit(&v);
-    V_VT(&v) = VT_BSTR;
-    V_BSTR(&v) = SysAllocString(value);
-    if (V_BSTR(&v) == NULL) {
-        return E_OUTOFMEMORY;
+    if (param->vt == VT_I4) {
+        V_VT(&v) = VT_I4;
+        V_I4(&v) = param->scalar;
+    } else if (param->vt == VT_BSTR) {
+        V_VT(&v) = VT_BSTR;
+        V_BSTR(&v) = SysAllocString(param->text);
+        if (V_BSTR(&v) == NULL) {
+            return false;
+        }
+    } else if (param->vt == (VT_ARRAY | VT_UI1)) {
+        SAFEARRAYBOUND bound;
+        bound.lLbound = 0;
+        bound.cElements = (ULONG)param->elements;
+        V_VT(&v) = (unsigned short)(VT_ARRAY | VT_UI1);
+        V_ARRAY(&v) = SafeArrayCreate(VT_UI1, 1, &bound);
+        if (V_ARRAY(&v) == NULL) {
+            return false;
+        }
+    } else {
+        diag_add(c->diag, "Put(%ls): unsupported VARIANT type 0x%x\n", param->name,
+                 (unsigned)param->vt);
+        return false;
     }
-    hr = IWbemClassObject_Put(object, name, 0, &v, CIM_STRING);
-    VariantClear(&v);
-    return hr;
-}
 
-static HRESULT put_empty_handle(IWbemClassObject *object)
-{
-    SAFEARRAYBOUND bound;
-    VARIANT v;
-    HRESULT hr;
+    hr = IWbemClassObject_Put(c->object, param->name, 0, &v, (CIMTYPE)param->cim_type);
+    diag_add(c->diag, "Put(%ls): vt=0x%x cim_type=0x%x HRESULT=0x%08lx (%ld)\n",
+             param->name, (unsigned)param->vt, param->cim_type, (unsigned long)hr, (long)hr);
 
-    bound.lLbound = 0;
-    bound.cElements = 0;
-    VariantInit(&v);
-    V_VT(&v) = VT_ARRAY | VT_UI1;
-    V_ARRAY(&v) = SafeArrayCreate(VT_UI1, 1, &bound);
-    if (V_ARRAY(&v) == NULL) {
-        return E_OUTOFMEMORY;
+    /* A type mismatch on the handle can require the explicit array CIM type. */
+    if (FAILED(hr) && hr == (HRESULT)0x80041005L && param->cim_type == 0u &&
+        wcscmp(param->name, L"SecHandle") == 0) {
+        CIMTYPE array_type = (CIMTYPE)(CIM_UINT8 | CIM_FLAG_ARRAY);
+        hr = IWbemClassObject_Put(c->object, param->name, 0, &v, array_type);
+        diag_add(c->diag,
+                 "Put(SecHandle retry CIM_UINT8|CIM_FLAG_ARRAY): HRESULT=0x%08lx (%ld)\n",
+                 (unsigned long)hr, (long)hr);
     }
-    hr = IWbemClassObject_Put(object, L"SecHandle", 0, &v, CIM_UINT8);
+
     VariantClear(&v);
-    return hr;
+    if (FAILED(hr)) {
+        (void)snprintf(c->failed_label, sizeof(c->failed_label), "Put(%ls)", param->name);
+        *c->failed_step = c->failed_label;
+        return false;
+    }
+    return true;
 }
 
 /* Invoke-CimMethod -InputObject in PowerShell executes on the *instance* path. */
@@ -474,38 +489,18 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
         goto cleanup;
     }
 
-    hr = put_uint32(in_params, L"SecType", 0);
-    diag_add(&diag, "Put(SecType): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
-    if (FAILED(hr)) {
-        failed_step = "Put(SecType)";
-        goto cleanup;
-    }
-    hr = put_uint32(in_params, L"SecHndCount", 0);
-    diag_add(&diag, "Put(SecHndCount): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
-    if (FAILED(hr)) {
-        failed_step = "Put(SecHndCount)";
-        goto cleanup;
-    }
-    hr = put_empty_handle(in_params);
-    diag_add(&diag, "Put(SecHandle empty UInt8 array): HRESULT=0x%08lx (%ld)\n",
-             (unsigned long)hr, (long)hr);
-    if (FAILED(hr)) {
-        failed_step = "Put(SecHandle)";
-        goto cleanup;
-    }
-    hr = put_bstr(in_params, L"AttributeName", name);
-    diag_add(&diag, "Put(AttributeName): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
-             (long)hr);
-    if (FAILED(hr)) {
-        failed_step = "Put(AttributeName)";
-        goto cleanup;
-    }
-    hr = put_bstr(in_params, L"AttributeValue", value);
-    diag_add(&diag, "Put(AttributeValue): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
-             (long)hr);
-    if (FAILED(hr)) {
-        failed_step = "Put(AttributeValue)";
-        goto cleanup;
+    {
+        DkmParamList params;
+        DkmParamContext param_ctx;
+
+        dkn_params_build(&params, name, value);
+        param_ctx.object = in_params;
+        param_ctx.diag = &diag;
+        param_ctx.failed_step = &failed_step;
+        param_ctx.failed_label[0] = '\0';
+        if (!dkn_params_apply(&params, param_sink, &param_ctx)) {
+            goto cleanup;
+        }
     }
 
     hr = IWbemServices_ExecMethod(w->services, path, method_name, 0, NULL, in_params,

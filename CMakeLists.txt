@@ -24,6 +24,7 @@ add_executable(DontKillMe WIN32
     src/backends/null_backend.c
     src/backends/dell_wmi_backend.c
     src/backends/result.c
+    src/backends/params.c
     src/app.rc
 )
 
@@ -70,6 +71,7 @@ add_dkm_test(test_restore
     src/backends/null_backend.c
     src/backends/dell_wmi_backend.c
     src/backends/result.c
+    src/backends/params.c
     src/settings.c
     src/model.c
 )

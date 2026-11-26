@@ -33,7 +33,7 @@ if errorlevel 1 (
     -D_WIN32_WINNT=0x0600 -DWIN32_LEAN_AND_MEAN -DNOMINMAX ^
     -o DontKillMe.exe ^
     src\main.c src\app.c src\tray.c src\settings.c src\autostart.c src\battery.c src\policy.c src\restore_policy.c src\write_policy.c src\autostop.c src\model.c ^
-    src\backends\controller.c src\backends\null_backend.c src\backends\dell_wmi_backend.c src\backends\result.c app.res ^
+    src\backends\controller.c src\backends\null_backend.c src\backends\dell_wmi_backend.c src\backends\result.c src\backends\params.c app.res ^
     -luser32 -lshell32 -ladvapi32 -lole32 -loleaut32
 
 if errorlevel 1 (
