@@ -50,6 +50,12 @@ int main(void)
     failures += check(b.start_pct < b.stop_pct, "start_pct forced below stop_pct");
     failures += check(b.start_pct == 49, "start_pct clamped to 49");
 
+    /* Old config with LevelStart=15 must be migrated for the Dell backend. */
+    b.start_pct = 15;
+    b.stop_pct = 85;
+    failures += check(dkn_settings_migrate_for_backend(&b, true), "Dell migration reports a change");
+    failures += check(b.start_pct == 70 && b.stop_pct == 85, "LevelStart 15 migrates to 70");
+
     /* Restore whatever the user had before the test. */
     dkn_settings_save(&original);
 

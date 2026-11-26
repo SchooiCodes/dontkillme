@@ -24,8 +24,28 @@ enum {
     IDM_EXIT = 99
 };
 
-static const int k_stop_presets[] = {50, 60, 70, 75, 80, 85, 90, 95};
-static const int k_start_presets[] = {5, 10, 15, 20, 25, 30};
+static const int k_stop_notify[] = {50, 60, 70, 75, 80, 85, 90, 95};
+static const int k_start_notify[] = {5, 10, 15, 20, 25, 30};
+static const int k_stop_dell[] = {55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
+static const int k_start_dell[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95};
+
+static void get_presets(App *app, const int **starts, size_t *start_count,
+                        const int **stops, size_t *stop_count)
+{
+    bool dell = dkn_controller_supported(app->controller);
+
+    if (dell) {
+        *starts = k_start_dell;
+        *start_count = sizeof(k_start_dell) / sizeof(k_start_dell[0]);
+        *stops = k_stop_dell;
+        *stop_count = sizeof(k_stop_dell) / sizeof(k_stop_dell[0]);
+    } else {
+        *starts = k_start_notify;
+        *start_count = sizeof(k_start_notify) / sizeof(k_start_notify[0]);
+        *stops = k_stop_notify;
+        *stop_count = sizeof(k_stop_notify) / sizeof(k_stop_notify[0]);
+    }
+}
 
 static App *g_app = NULL;
 
@@ -57,26 +77,30 @@ static void show_context_menu(HWND hwnd, App *app)
     HMENU menu = CreatePopupMenu();
     HMENU stop_sub;
     HMENU start_sub;
+    const int *starts = NULL;
+    const int *stops = NULL;
+    size_t start_count = 0u;
+    size_t stop_count = 0u;
 
     if (menu == NULL) {
         return;
     }
 
+    get_presets(app, &starts, &start_count, &stops, &stop_count);
+
     append_menu(menu, app->settings.global_on, IDM_GLOBAL, L"Global On/Off");
     AppendMenuW(menu, MF_SEPARATOR, 0u, NULL);
     append_menu(menu, app->settings.stop_enabled, IDM_STOP_ENABLE, L"Level Stop: On/Off");
 
-    stop_sub = make_percent_submenu(k_stop_presets,
-                                    sizeof(k_stop_presets) / sizeof(k_stop_presets[0]),
-                                    app->settings.stop_pct, IDM_STOP_PCT_FIRST);
+    stop_sub = make_percent_submenu(stops, stop_count, app->settings.stop_pct,
+                                    IDM_STOP_PCT_FIRST);
     if (stop_sub != NULL) {
         AppendMenuW(menu, MF_POPUP | MF_STRING, (UINT_PTR)stop_sub, L"Level Stop percent");
     }
 
     append_menu(menu, app->settings.start_enabled, IDM_START_ENABLE, L"Level Start: On/Off");
-    start_sub = make_percent_submenu(k_start_presets,
-                                     sizeof(k_start_presets) / sizeof(k_start_presets[0]),
-                                     app->settings.start_pct, IDM_START_PCT_FIRST);
+    start_sub = make_percent_submenu(starts, start_count, app->settings.start_pct,
+                                     IDM_START_PCT_FIRST);
     if (start_sub != NULL) {
         AppendMenuW(menu, MF_POPUP | MF_STRING, (UINT_PTR)start_sub, L"Level Start percent");
     }
@@ -111,11 +135,15 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if (app != NULL) {
             UINT id = LOWORD(wp);
-            size_t stop_count = sizeof(k_stop_presets) / sizeof(k_stop_presets[0]);
-            size_t start_count = sizeof(k_start_presets) / sizeof(k_start_presets[0]);
+            const int *starts = NULL;
+            const int *stops = NULL;
+            size_t start_count = 0u;
+            size_t stop_count = 0u;
+
+            get_presets(app, &starts, &start_count, &stops, &stop_count);
 
             if (id >= IDM_STOP_PCT_FIRST && id < IDM_STOP_PCT_FIRST + (UINT)stop_count) {
-                app->settings.stop_pct = k_stop_presets[id - IDM_STOP_PCT_FIRST];
+                app->settings.stop_pct = stops[id - IDM_STOP_PCT_FIRST];
                 dkn_settings_normalize(&app->settings);
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);
@@ -123,7 +151,7 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 break;
             }
             if (id >= IDM_START_PCT_FIRST && id < IDM_START_PCT_FIRST + (UINT)start_count) {
-                app->settings.start_pct = k_start_presets[id - IDM_START_PCT_FIRST];
+                app->settings.start_pct = starts[id - IDM_START_PCT_FIRST];
                 dkn_settings_normalize(&app->settings);
                 dkn_settings_save(&app->settings);
                 dkn_tray_update_tip(app);

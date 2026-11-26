@@ -67,7 +67,7 @@ add_dkm_test(test_wmi_result tests/test_wmi_result.c src/backends/result.c)
 add_dkm_test(test_params tests/test_params.c src/backends/params.c)
 add_dkm_test(test_thresholds tests/test_thresholds.c src/thresholds.c src/policy.c src/model.c)
 add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
-add_dkm_test(test_settings tests/test_settings.c src/settings.c src/model.c)
+add_dkm_test(test_settings tests/test_settings.c src/settings.c src/thresholds.c src/model.c)
 add_dkm_test(test_restore
     tests/test_restore.c
     src/restore_policy.c

@@ -347,6 +347,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     (void)SetUnhandledExceptionFilter(crash_filter);
 
     dkn_settings_load(&app.settings);
+    if (dkn_settings_migrate_for_backend(&app.settings,
+                                         dkn_controller_supported(app.controller))) {
+        dkn_settings_save(&app.settings);
+    }
     g_restore_on_exit = app.settings.restore_on_exit;
     dkn_restore_policy_init(&app.restore_policy, app.settings.global_on);
     dkn_policy_init(&app.policy);

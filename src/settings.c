@@ -1,5 +1,7 @@
 #include "settings.h"
 
+#include "thresholds.h"
+
 #include <stdio.h>
 #include <wchar.h>
 #include <windows.h>
@@ -49,7 +51,7 @@ void dkn_settings_load(DknSettings *s)
     s->stop_enabled = true;
     s->stop_pct = 85;
     s->start_enabled = true;
-    s->start_pct = 15;
+    s->start_pct = 70;
     s->autostop_on = false;
     s->restore_on_exit = false;
 
@@ -61,7 +63,7 @@ void dkn_settings_load(DknSettings *s)
     s->stop_enabled = GetPrivateProfileIntW(L"LevelStop", L"Enabled", 1, path) != 0;
     s->stop_pct = GetPrivateProfileIntW(L"LevelStop", L"Percent", 85, path);
     s->start_enabled = GetPrivateProfileIntW(L"LevelStart", L"Enabled", 1, path) != 0;
-    s->start_pct = GetPrivateProfileIntW(L"LevelStart", L"Percent", 15, path);
+    s->start_pct = GetPrivateProfileIntW(L"LevelStart", L"Percent", 70, path);
     s->autostop_on = GetPrivateProfileIntW(L"AutoStop", L"Enabled", 0, path) != 0;
     s->restore_on_exit = GetPrivateProfileIntW(L"General", L"RestoreOnExit", 0, path) != 0;
 
@@ -94,4 +96,25 @@ void dkn_settings_save(const DknSettings *s)
 
     (void)_snwprintf(value, 32, L"%d", s->autostop_on ? 1 : 0);
     WritePrivateProfileStringW(L"AutoStop", L"Enabled", value, path);
+}
+
+bool dkn_settings_migrate_for_backend(DknSettings *s, bool dell_backend)
+{
+    int old_start = s->start_pct;
+    int old_stop = s->stop_pct;
+    DknThresholdPair pair;
+
+    if (!dell_backend) {
+        return false;
+    }
+
+    /* Older configs used LevelStart=15, which Dell firmware rejects. */
+    if (s->start_pct < DELL_START_MIN) {
+        s->start_pct = 70;
+    }
+    pair = dkn_thresholds_for_backend(true, s->start_pct, s->stop_pct);
+    s->start_pct = pair.start;
+    s->stop_pct = pair.stop;
+    dkn_settings_normalize(s);
+    return s->start_pct != old_start || s->stop_pct != old_stop;
 }
