@@ -8,7 +8,7 @@ test values 70–95 only; maximum 40 real writes. Original state is
 Originals saved to `%APPDATA%\DontKillMe\original-limits.json` before the first
 write. Emergency recovery: `tools/recover.ps1`.
 
-**Real writes used so far: 20 / 40.**
+**Real writes used so far: 28 / 40.**
 
 | # | Sequence | Before (start/stop) | After (start/stop) | Command / cause | Oracle confirmation |
 | --- | --- | --- | --- | --- | --- |
@@ -34,9 +34,22 @@ write. Emergency recovery: `tools/recover.ps1`.
 | 19 | restore after oracle | 70/85 | 70/100 | `--restore`, write stop=100 | gap 30 |
 | 20 | restore after oracle | 70/100 | 75/100 | `--restore`, write start=75 | Oracle: 75/100 |
 
+| 21 | globaloff selftest, lower start | 75/100 | 70/100 | `--selftest globaloff`, start=70 | gap 30 |
+| 22 | globaloff selftest, lower stop | 70/100 | 70/85 | `--selftest globaloff`, stop=85 | gap 15 |
+| 23 | Global Off restore, stop first | 70/85 | 70/100 | Global Off path, stop=100 | gap 30 |
+| 24 | Global Off restore, start second | 70/100 | 75/100 | Global Off path, start=75 | Oracle: 75/100 |
+| 25 | pre-uninstall apply, start | 75/100 | 70/100 | `--apply 70 85`, start=70 | gap 30 |
+| 26 | pre-uninstall apply, stop | 70/100 | 70/85 | `--apply 70 85`, stop=85 | Oracle: 70/85 |
+| 27 | uninstall restore, stop first | 70/85 | 70/100 | `--uninstall`, stop=100 | gap 30 |
+| 28 | uninstall restore, start second | 70/100 | 75/100 | `--uninstall`, start=75 | Oracle: 75/100 |
+
 The `--selftest` harness proved Global On/Off, Level Stop, Level Start and Auto
 Stop config round-trips. In `keep` mode the independent oracle confirmed
-`CustomChargeStart=70`, `CustomChargeStop=85` before restoration.
+`CustomChargeStart=70`, `CustomChargeStop=85` before restoration. Global Off
+restored 75/100 (oracle confirmed). `--uninstall` restored 75/100 (oracle
+confirmed), deleted `config.ini` and `activity.log`, and removed the logon task
+(`schtasks /Query` then failed with "cannot find the file specified"). The
+safety file `original-limits.json` was left in place.
 
 No-op invocations (a repeated `--apply 72 82`, a repeated `--restore`) performed
 zero firmware writes and are not counted. Every intermediate state maintained
