@@ -208,8 +208,30 @@ that path. The method signature is still taken from the class object via
 
 **2. Input parameter shapes matter.** `AttributeName` and `AttributeValue` are
 BSTR strings (`AttributeValue='70'`, not a number), `SecType` and `SecHndCount`
-are `VT_UI4` zero, and `SecHandle` is an empty `VT_ARRAY|VT_UI1` SAFEARRAY —
+are integer zero, and `SecHandle` is an empty `VT_ARRAY|VT_UI1` SAFEARRAY —
 not `VT_NULL` or `VT_EMPTY`.
+
+A later hardware run failed at `FAILED_STEP=Put(SecType)` with
+`HRESULT=0x80041005 (WBEM_E_TYPE_MISMATCH)` while the same PowerShell call
+succeeded. The C code had used `VT_UI4` plus `CIM_UINT32` for the two numeric
+parameters. WMI expects `VT_I4` for these method parameters, and passing CIM
+type `0` to `IWbemClassObject::Put` lets WMI infer the declared type. The fix:
+
+| Parameter | VARIANT type | Value | CIM type passed |
+| --- | --- | --- | --- |
+| `SecType` | `VT_I4` | 0 | 0 (inferred) |
+| `SecHndCount` | `VT_I4` | 0 | 0 (inferred) |
+| `SecHandle` | `VT_ARRAY\|VT_UI1` | empty SAFEARRAY | 0, then `CIM_UINT8\|CIM_FLAG_ARRAY` on a type mismatch |
+| `AttributeName` | `VT_BSTR` | attribute name | 0 (inferred) |
+| `AttributeValue` | `VT_BSTR` | value string | 0 (inferred) |
+
+The `SecHandle` fallback is local parameter construction, not a firmware
+write: if `Put` returns `0x80041005` for it, the HRESULT is logged and `Put` is
+retried once with `CIM_UINT8|CIM_FLAG_ARRAY`. No `ExecMethod` write is retried.
+
+`src/backends/params.c` builds this table and `tests/test_params.c` checks every
+chosen VARIANT type through a mock sink, so the type bug cannot regress without
+a test failure.
 
 **3. Result semantics.** `Status` is the documented SInt32 out-parameter;
 `Status == 0` means success. `ReturnValue` is a VT_BOOL (`True` in the working
