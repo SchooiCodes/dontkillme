@@ -22,6 +22,7 @@ typedef struct DknBackend {
     bool (*set_thresholds)(int stop_pct, int start_pct);
     bool (*restore_original)(void);
     bool (*read_state)(DknChargeState *out);
+    bool (*last_codes)(char *buf, unsigned cap);
 } DknBackend;
 
 extern const DknBackend dkn_dell_wmi_backend;

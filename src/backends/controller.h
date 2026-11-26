@@ -28,8 +28,12 @@ bool dkn_controller_charge_enabled(const DknController *c);
 /* ChargeController API: enabled=false means "stop charging". */
 bool dkn_controller_set_charge_enabled(DknController *c, bool enabled);
 
-/* Optional hardware capabilities; safe no-ops on the notify-only backend. */
+/* Thresholds are normalized for the selected backend before every write. */
 bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct);
+int dkn_controller_last_start(const DknController *c);
+int dkn_controller_last_stop(const DknController *c);
+bool dkn_controller_last_adjusted(const DknController *c);
+bool dkn_controller_last_codes(const DknController *c, char *buf, unsigned cap);
 bool dkn_controller_restore(DknController *c);
 bool dkn_controller_read_state(DknController *c, DknChargeState *out);
 

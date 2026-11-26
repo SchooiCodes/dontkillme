@@ -26,7 +26,7 @@ static bool mock_restore(void)
 }
 
 static const DknBackend mock_backend = {
-    "Mock Dell", true, mock_detect, mock_inhibit, NULL, mock_restore, NULL
+    "Mock Dell", true, mock_detect, mock_inhibit, NULL, mock_restore, NULL, NULL
 };
 
 static int failures = 0;

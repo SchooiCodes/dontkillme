@@ -20,7 +20,7 @@ static bool mock_set_charge_inhibit(bool inhibit)
 }
 
 static const DknBackend mock_backend = {
-    "Mock WMI", true, mock_detect, mock_set_charge_inhibit, NULL, NULL, NULL
+    "Mock WMI", true, mock_detect, mock_set_charge_inhibit, NULL, NULL, NULL, NULL
 };
 
 static int failures = 0;

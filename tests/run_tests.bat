@@ -27,9 +27,11 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_params.exe tests\test_params.c src\backends\params.c
 if errorlevel 1 exit /b 1
+%CC% %FLAGS% -o test_thresholds.exe tests\test_thresholds.c src\thresholds.c src\policy.c src\model.c
+if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_settings.exe tests\test_settings.c src\settings.c src\model.c
 if errorlevel 1 exit /b 1
-%CC% %FLAGS% -o test_restore.exe tests\test_restore.c src\restore_policy.c src\backends\controller.c src\backends\null_backend.c src\backends\dell_wmi_backend.c src\backends\result.c src\backends\params.c src\settings.c src\model.c -lole32 -loleaut32 -luser32 -lshell32 -ladvapi32
+%CC% %FLAGS% -o test_restore.exe tests\test_restore.c src\restore_policy.c src\backends\controller.c src\backends\null_backend.c src\backends\dell_wmi_backend.c src\backends\result.c src\backends\params.c src\thresholds.c src\settings.c src\model.c -lole32 -loleaut32 -luser32 -lshell32 -ladvapi32
 if errorlevel 1 exit /b 1
 
 test_policy.exe
@@ -41,6 +43,8 @@ if errorlevel 1 exit /b 1
 test_wmi_result.exe
 if errorlevel 1 exit /b 1
 test_params.exe
+if errorlevel 1 exit /b 1
+test_thresholds.exe
 if errorlevel 1 exit /b 1
 test_settings.exe
 if errorlevel 1 exit /b 1

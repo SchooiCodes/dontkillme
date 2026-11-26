@@ -19,6 +19,7 @@ add_executable(DontKillMe WIN32
     src/policy.c
     src/restore_policy.c
     src/write_policy.c
+    src/thresholds.c
     src/autostop.c
     src/model.c
     src/backends/controller.c
@@ -64,6 +65,7 @@ add_dkm_test(test_policy tests/test_policy.c src/policy.c src/model.c)
 add_dkm_test(test_write_policy tests/test_write_policy.c src/write_policy.c)
 add_dkm_test(test_wmi_result tests/test_wmi_result.c src/backends/result.c)
 add_dkm_test(test_params tests/test_params.c src/backends/params.c)
+add_dkm_test(test_thresholds tests/test_thresholds.c src/thresholds.c src/policy.c src/model.c)
 add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
 add_dkm_test(test_settings tests/test_settings.c src/settings.c src/model.c)
 add_dkm_test(test_restore
@@ -74,6 +76,7 @@ add_dkm_test(test_restore
     src/backends/dell_wmi_backend.c
     src/backends/result.c
     src/backends/params.c
+    src/thresholds.c
     src/settings.c
     src/model.c
 )

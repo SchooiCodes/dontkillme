@@ -22,5 +22,6 @@ const DknBackend dkn_null_backend = {
     null_set_charge_inhibit,
     NULL,
     NULL,
+    NULL,
     NULL
 };

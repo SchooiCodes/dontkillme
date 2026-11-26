@@ -64,6 +64,7 @@ typedef struct {
 
 static int g_start = 15;
 static int g_stop = 85;
+static DkmMethodResult g_last_result;
 
 typedef struct {
     char text[4096];
@@ -562,6 +563,7 @@ cleanup:
         SysFreeString(path);
     }
 
+    g_last_result = result;
     if (!ok) {
         dkm_method_describe(&result, name, message, 512);
         diag_add(&diag, "Target=%ls Value=%ls\n", name, value);
@@ -943,6 +945,16 @@ void dkn_dell_diagnose(char *out, unsigned cap)
                    start, stop_ok ? 1 : 0, stop);
 }
 
+static bool dell_last_codes(char *buf, unsigned cap)
+{
+    (void)snprintf(buf, cap,
+                   "HRESULT=0x%08lx (%ld) ReturnValue=%d Status=0x%08lx (%ld)",
+                   (unsigned long)g_last_result.hresult, g_last_result.hresult,
+                   g_last_result.return_value, (unsigned long)g_last_result.status,
+                   g_last_result.status);
+    return true;
+}
+
 const DknBackend dkn_dell_wmi_backend = {
     "Dell WMI (BIOS attributes)",
     true,
@@ -950,5 +962,6 @@ const DknBackend dkn_dell_wmi_backend = {
     dell_set_charge_inhibit,
     dell_set_thresholds,
     dell_restore_original,
-    dell_read_state
+    dell_read_state,
+    dell_last_codes
 };

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "backend.h"
+#include "../thresholds.h"
 
 /* Order matters: the first detecting backend wins. Notify-only is last. */
 static const DknBackend *const k_backends[] = {
@@ -15,6 +16,9 @@ static const DknBackend *const k_backends[] = {
 struct DknController {
     const DknBackend *backend;
     bool charge_enabled;
+    int last_start;
+    int last_stop;
+    bool last_adjusted;
 };
 
 DknController *dkn_controller_create(void)
@@ -91,10 +95,44 @@ bool dkn_controller_set_charge_enabled(DknController *c, bool enabled)
 
 bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct)
 {
+    DknThresholdPair pair;
+
     if (c == NULL || c->backend == NULL || c->backend->set_thresholds == NULL) {
         return false;
     }
-    return c->backend->set_thresholds(stop_pct, start_pct);
+
+    pair = dkn_thresholds_for_backend(dkn_controller_supported(c), start_pct, stop_pct);
+    c->last_start = pair.start;
+    c->last_stop = pair.stop;
+    c->last_adjusted = pair.adjusted;
+    /* Never send a value that was not normalized for the active backend. */
+    return c->backend->set_thresholds(pair.stop, pair.start);
+}
+
+int dkn_controller_last_start(const DknController *c)
+{
+    return c != NULL ? c->last_start : 0;
+}
+
+int dkn_controller_last_stop(const DknController *c)
+{
+    return c != NULL ? c->last_stop : 0;
+}
+
+bool dkn_controller_last_adjusted(const DknController *c)
+{
+    return c != NULL && c->last_adjusted;
+}
+
+bool dkn_controller_last_codes(const DknController *c, char *buf, unsigned cap)
+{
+    if (c == NULL || c->backend == NULL || c->backend->last_codes == NULL) {
+        if (buf != NULL && cap > 0u) {
+            buf[0] = '\0';
+        }
+        return false;
+    }
+    return c->backend->last_codes(buf, cap);
 }
 
 bool dkn_controller_restore(DknController *c)
