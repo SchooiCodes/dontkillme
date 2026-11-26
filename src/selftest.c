@@ -5,6 +5,7 @@
 
 #include "backends/controller.h"
 #include "model.h"
+#include "restore_policy.h"
 #include "settings.h"
 
 static int failures = 0;
@@ -57,12 +58,14 @@ static bool toggle_and_verify(DknSettings *s, DkmField field)
     return get_field(&reloaded, field) == *current;
 }
 
-int dkn_selftest(bool keep_limit)
+int dkn_selftest(const wchar_t *mode)
 {
     DknSettings original;
     DknSettings s;
     DknController *controller;
     DknChargeState state;
+    bool keep_limit = mode != NULL && wcscmp(mode, L"keep") == 0;
+    bool global_off = mode != NULL && wcscmp(mode, L"globaloff") == 0;
 
     printf("Don't Kill Me -- headless tray selftest\n");
     dkn_settings_load(&original);
@@ -108,7 +111,17 @@ int dkn_selftest(bool keep_limit)
         check(false, "read-back after write");
     }
 
-    if (!keep_limit) {
+    if (global_off) {
+        DknRestorePolicy policy;
+        s.global_on = false;
+        dkn_settings_save(&s);
+        dkn_restore_policy_init(&policy, true);
+        check(dkn_restore_policy_should_restore(&policy, false, false),
+              "Global Off triggers restore");
+        check(dkn_controller_restore(controller), "Global Off restored BIOS");
+        s.global_on = original.global_on;
+        dkn_settings_save(&s);
+    } else if (!keep_limit) {
         check(dkn_controller_restore(controller), "restore after selftest");
     } else {
         printf("  %-44s %s\n", "restore after selftest", "SKIPPED (keep mode)");

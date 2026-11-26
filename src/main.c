@@ -74,6 +74,22 @@ static int run_probe(void)
     return 0;
 }
 
+/* Test hook for the Start with Windows logon task. */
+static int run_autostart(const wchar_t *action)
+{
+    attach_console();
+    if (wcscmp(action, L"on") == 0) {
+        printf("Create logon task: %s\n", dkn_autostart_set(true) ? "OK" : "FAILED");
+        return 0;
+    }
+    if (wcscmp(action, L"off") == 0) {
+        printf("Delete logon task: %s\n", dkn_autostart_set(false) ? "OK" : "FAILED");
+        return 0;
+    }
+    printf("Logon task present: %s\n", dkn_autostart_is_enabled() ? "YES" : "NO");
+    return 0;
+}
+
 /* Explicit restore without touching tray settings or local files. */
 static int run_restore(void)
 {
@@ -265,13 +281,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     {
         int selftest_index = find_arg(argv, argc, L"--selftest");
         if (selftest_index >= 0) {
-            bool keep = argc >= selftest_index + 2 &&
-                        _wcsicmp(argv[selftest_index + 1], L"keep") == 0;
+            wchar_t mode[32] = {0};
+            if (argc >= selftest_index + 2 && argv[selftest_index + 1][0] != L'-') {
+                (void)wcsncpy(mode, argv[selftest_index + 1], 31);
+            }
             if (argv != NULL) {
                 LocalFree(argv);
             }
             attach_console();
-            return dkn_selftest(keep);
+            return dkn_selftest(mode[0] != L'\0' ? mode : NULL);
         }
     }
     if (find_arg(argv, argc, L"--probe") >= 0) {
@@ -279,6 +297,19 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
             LocalFree(argv);
         }
         return run_probe();
+    }
+    {
+        int autostart_index = find_arg(argv, argc, L"--autostart");
+        if (autostart_index >= 0) {
+            wchar_t action[32] = {0};
+            if (argc >= autostart_index + 2 && argv[autostart_index + 1][0] != L'-') {
+                (void)wcsncpy(action, argv[autostart_index + 1], 31);
+            }
+            if (argv != NULL) {
+                LocalFree(argv);
+            }
+            return run_autostart(action[0] != L'\0' ? action : L"query");
+        }
     }
     if (find_arg(argv, argc, L"--restore") >= 0) {
         if (argv != NULL) {

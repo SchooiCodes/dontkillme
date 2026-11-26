@@ -2,9 +2,10 @@
 #define DKN_SELFTEST_H
 
 #include <stdbool.h>
+#include <wchar.h>
 
 /* Headless equivalent of the tray menu actions; makes one real BIOS write. */
-/* keep=true leaves the test limit in place for an independent oracle read. */
-int dkn_selftest(bool keep_limit);
+/* mode: NULL = restore at end, L"keep" = leave limit, L"globaloff" = restore via Global Off. */
+int dkn_selftest(const wchar_t *mode);
 
 #endif /* DKN_SELFTEST_H */

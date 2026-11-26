@@ -672,14 +672,6 @@ static void write_backup(const DellBackup *b)
     (void)WritePrivateProfileStringW(L"DellBackup", L"Stop", value, path);
 }
 
-static void clear_backup(void)
-{
-    WCHAR path[MAX_PATH];
-    if (dkn_data_path(path, MAX_PATH, L"config.ini")) {
-        (void)WritePrivateProfileStringW(L"DellBackup", L"Saved", L"0", path);
-    }
-}
-
 /* Write thresholds in an order that never violates the 5% gap. */
 static bool verify_state(DkmWmi *w, int expected_start, int expected_stop,
                          const wchar_t *expected_mode);
@@ -878,17 +870,26 @@ static bool dell_restore_original(void)
     }
     ok = read_state_with(&w, &current);
     if (ok) {
+        WCHAR current_mode[64] = {0};
+        (void)MultiByteToWideChar(CP_UTF8, 0, current.mode, -1, current_mode, 64);
+
+        /* Already restored: a repeat is a true no-op, no NVRAM writes. */
+        if (current.start_pct == backup.start && current.stop_pct == backup.stop &&
+            wcscmp(current_mode, backup.mode) == 0) {
+            wmi_disconnect(&w);
+            return true;
+        }
         ok = write_thresholds(&w, current.start_pct, backup.start, current.stop_pct,
-                              backup.stop) &&
-             wmi_set_attr(&w, DKM_MODE_ATTR, backup.mode);
+                              backup.stop);
+        if (ok && wcscmp(current_mode, backup.mode) != 0) {
+            ok = wmi_set_attr(&w, DKM_MODE_ATTR, backup.mode);
+        }
         if (ok) {
             ok = verify_state(&w, backup.start, backup.stop, backup.mode);
         }
     }
     wmi_disconnect(&w);
-    if (ok) {
-        clear_backup();
-    }
+    /* Keep the backup: uninstall may need it after later test writes. */
     return ok;
 }
 
