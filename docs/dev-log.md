@@ -8,7 +8,7 @@ test values 70–95 only; maximum 40 real writes. Original state is
 Originals saved to `%APPDATA%\DontKillMe\original-limits.json` before the first
 write. Emergency recovery: `tools/recover.ps1`.
 
-**Real writes used so far: 12 / 40.**
+**Real writes used so far: 20 / 40.**
 
 | # | Sequence | Before (start/stop) | After (start/stop) | Command / cause | Oracle confirmation |
 | --- | --- | --- | --- | --- | --- |
@@ -25,6 +25,18 @@ write. Emergency recovery: `tools/recover.ps1`.
 | 10 | raising start, start second | 72/90 | 80/90 | `--apply 80 90`, write start=80 | Oracle: 80/90 |
 | 11 | restore, start first | 80/90 | 75/90 | `--restore`, write start=75 | gap 15 |
 | 12 | restore, stop second | 75/90 | 75/100 | `--restore`, write stop=100 | Oracle: 75/100 |
+| 13 | selftest, lower start | 75/100 | 70/100 | `--selftest`, write start=70 | gap 30 |
+| 14 | selftest, lower stop | 70/100 | 70/85 | `--selftest`, Level Stop 85 | gap 15 |
+| 15 | selftest restore | 70/85 | 70/100 | `--selftest`, write stop=100 | gap 30 |
+| 16 | selftest restore | 70/100 | 75/100 | `--selftest`, write start=75 | Oracle: 75/100 |
+| 17 | selftest keep, lower start | 75/100 | 70/100 | `--selftest keep`, write start=70 | gap 30 |
+| 18 | selftest keep, lower stop | 70/100 | 70/85 | `--selftest keep`, Level Stop 85 | Oracle: 70/85 |
+| 19 | restore after oracle | 70/85 | 70/100 | `--restore`, write stop=100 | gap 30 |
+| 20 | restore after oracle | 70/100 | 75/100 | `--restore`, write start=75 | Oracle: 75/100 |
+
+The `--selftest` harness proved Global On/Off, Level Stop, Level Start and Auto
+Stop config round-trips. In `keep` mode the independent oracle confirmed
+`CustomChargeStart=70`, `CustomChargeStop=85` before restoration.
 
 No-op invocations (a repeated `--apply 72 82`, a repeated `--restore`) performed
 zero firmware writes and are not counted. Every intermediate state maintained

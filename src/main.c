@@ -8,6 +8,7 @@
 #include "app.h"
 #include "autostart.h"
 #include "backends/controller.h"
+#include "selftest.h"
 #include "settings.h"
 #include "tray.h"
 
@@ -261,6 +262,18 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
         return run_apply(start, stop);
     }
 
+    {
+        int selftest_index = find_arg(argv, argc, L"--selftest");
+        if (selftest_index >= 0) {
+            bool keep = argc >= selftest_index + 2 &&
+                        _wcsicmp(argv[selftest_index + 1], L"keep") == 0;
+            if (argv != NULL) {
+                LocalFree(argv);
+            }
+            attach_console();
+            return dkn_selftest(keep);
+        }
+    }
     if (find_arg(argv, argc, L"--probe") >= 0) {
         if (argv != NULL) {
             LocalFree(argv);

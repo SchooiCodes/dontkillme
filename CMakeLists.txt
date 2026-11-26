@@ -13,6 +13,7 @@ add_executable(DontKillMe WIN32
     src/app.c
     src/tray.c
     src/settings.c
+    src/selftest.c
     src/autostart.c
     src/battery.c
     src/policy.c
