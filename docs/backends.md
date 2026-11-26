@@ -230,6 +230,42 @@ before it happens.
 True succeeds, Status 0 + False still succeeds, nonzero Status fails with raw
 codes, and only Status 3 mentions a password.
 
+### Step diagnostics on failure (2026-11-26)
+
+`Dell backend:` messages and the detailed step log are written to **stdout**
+(not stderr), so `DontKillMe.exe --apply <start> <stop> 2>&1` and plain stdout
+capture both show them. Stderr is no longer redirected by the CLI console
+attachment. On any failure the backend prints:
+
+```
+ExecQuery(BIOSAttributeInterface): HRESULT=0x... (...)
+Enum.Next(instance): HRESULT=0x... (...) returned=...
+Get(__PATH): HRESULT=0x... (...)
+GetObject(BIOSAttributeInterface class): HRESULT=0x... (...)
+GetMethod(SetAttribute): HRESULT=0x... (...)
+SpawnInstance(in params): HRESULT=0x... (...)
+Put(SecType): HRESULT=0x... (...)
+Put(SecHndCount): HRESULT=0x... (...)
+Put(SecHandle empty UInt8 array): HRESULT=0x... (...)
+Put(AttributeName): HRESULT=0x... (...)
+Put(AttributeValue): HRESULT=0x... (...)
+ExecMethod: HRESULT=0x... (...)
+Get(Status): HRESULT=0x... (...)
+Get(ReturnValue): HRESULT=0x... (...)
+Target=CustomChargeStop Value=80
+RESULT: SetAttribute(...): HRESULT=... ReturnValue=... Status=...
+FAILED_STEP=<name of the step that failed>
+```
+
+Each HRESULT is shown in hex and decimal. If the failure happens early, only
+the steps reached are printed. `FAILED_STEP` is the first failing step (for
+example `instance __PATH query`, `Put(AttributeValue)`, `ExecMethod` or
+`result parsing`), which identifies where the PowerShell-equivalent call
+diverged. No write is retried after a failure.
+
+Because these diagnostics are emitted only on failure, a successful `--apply`
+prints just `Before:`, `After:` and `RESULT: OK (verified by read-back)`.
+
 ### Safety contract
 
 - `detect()` performs reads only (WMI queries and `GetObject`). It never calls
