@@ -588,33 +588,73 @@ static void clear_backup(void)
 }
 
 /* Write thresholds in an order that never violates the 5% gap. */
+static bool verify_state(DkmWmi *w, int expected_start, int expected_stop,
+                         const wchar_t *expected_mode);
+
+static bool write_and_verify(DkmWmi *w, const wchar_t *attribute, int value,
+                             int expected_start, int expected_stop)
+{
+    WCHAR text[16];
+
+    (void)_snwprintf(text, 16, L"%d", value);
+    if (!wmi_set_attr(w, attribute, text)) {
+        return false;
+    }
+    /* Fail loudly if firmware did not accept the written value. */
+    return verify_state(w, expected_start, expected_stop, NULL);
+}
+
+static bool gap_is_valid(int start, int stop)
+{
+    if (stop - start >= 5 && start >= 20 && stop <= 100) {
+        return true;
+    }
+    report_error(L"Refusing a write that would break the 5-point threshold gap");
+    return false;
+}
+
+/* Keep stop-start >= 5 after every individual firmware write. */
 static bool write_thresholds(DkmWmi *w, int old_start, int new_start, int old_stop, int new_stop)
 {
-    WCHAR value[16];
-    bool ok = true;
+    int current_start = old_start;
+    int current_stop = old_stop;
 
-    (void)_snwprintf(value, 16, L"%d", new_stop);
-    (void)_snwprintf(value, 16, L"%d", new_start);
-    if (new_start > old_start) {
-        if (new_stop != old_stop) {
-            (void)_snwprintf(value, 16, L"%d", new_stop);
-            ok = wmi_set_attr(w, DKM_STOP_ATTR, value);
+    if (new_start <= old_start) {
+        /* Raising the stop last: lowering start first keeps a safe gap. */
+        if (new_start != old_start) {
+            if (!gap_is_valid(new_start, current_stop) ||
+                !write_and_verify(w, DKM_START_ATTR, new_start, new_start, current_stop)) {
+                return false;
+            }
+            current_start = new_start;
         }
-        if (ok) {
-            (void)_snwprintf(value, 16, L"%d", new_start);
-            ok = wmi_set_attr(w, DKM_START_ATTR, value);
+        if (new_stop != old_stop) {
+            if (!gap_is_valid(current_start, new_stop) ||
+                !write_and_verify(w, DKM_STOP_ATTR, new_stop, current_start, new_stop)) {
+                return false;
+            }
+            current_stop = new_stop;
         }
     } else {
-        if (new_start != old_start) {
-            (void)_snwprintf(value, 16, L"%d", new_start);
-            ok = wmi_set_attr(w, DKM_START_ATTR, value);
+        /* Raising start first could close the gap: raise stop first instead. */
+        if (new_stop != old_stop) {
+            if (!gap_is_valid(current_start, new_stop) ||
+                !write_and_verify(w, DKM_STOP_ATTR, new_stop, current_start, new_stop)) {
+                return false;
+            }
+            current_stop = new_stop;
         }
-        if (ok && new_stop != old_stop) {
-            (void)_snwprintf(value, 16, L"%d", new_stop);
-            ok = wmi_set_attr(w, DKM_STOP_ATTR, value);
+        if (new_start != old_start) {
+            if (!gap_is_valid(new_start, current_stop) ||
+                !write_and_verify(w, DKM_START_ATTR, new_start, new_start, current_stop)) {
+                return false;
+            }
+            current_start = new_start;
         }
     }
-    return ok;
+    (void)current_start;
+    (void)current_stop;
+    return true;
 }
 
 static bool verify_state(DkmWmi *w, int expected_start, int expected_stop,
