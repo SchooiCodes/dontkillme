@@ -29,8 +29,8 @@ static void attach_console(void)
     if (!AttachConsole(ATTACH_PARENT_PROCESS)) {
         (void)AllocConsole();
     }
+    /* Only stdout is redirected; leave stderr alone so `2>&1` still works. */
     (void)freopen("CONOUT$", "w", stdout);
-    (void)freopen("CONOUT$", "w", stderr);
 }
 
 /* Read-only diagnostic. Calls detect() but never SetAttribute or any write. */
@@ -137,8 +137,8 @@ static int run_apply(int start, int stop)
         return 1;
     }
     if (!dkn_controller_set_charge_enabled(controller, false)) {
-        printf("FAILED: BIOS write failed. See backend diagnostics above for raw "
-               "HRESULT, ReturnValue and Status. Notify-only would be used in the app.\n");
+        printf("FAILED: BIOS write failed. Raw step diagnostics were printed to stdout "
+               "(FAILED_STEP identifies the step). Notify-only would be used in the app.\n");
         dkn_controller_destroy(controller);
         return 1;
     }

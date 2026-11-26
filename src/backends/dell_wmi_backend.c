@@ -7,6 +7,7 @@
  */
 #define COBJMACROS 1
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,10 +64,39 @@ typedef struct {
 static int g_start = 15;
 static int g_stop = 85;
 
+typedef struct {
+    char text[4096];
+} DkmDiag;
+
+static void diag_add(DkmDiag *d, const char *format, ...)
+{
+    va_list args;
+    size_t len = strlen(d->text);
+    int written;
+
+    if (len + 1u >= sizeof(d->text)) {
+        return;
+    }
+    va_start(args, format);
+    written = vsnprintf(d->text + len, sizeof(d->text) - len, format, args);
+    va_end(args);
+    if (written < 0) {
+        d->text[len] = '\0';
+    }
+}
+
+static void diag_flush(const DkmDiag *d)
+{
+    printf("%s", d->text);
+    fflush(stdout);
+}
+
+/* Diagnostics go to stdout so `2>&1` and plain stdout capture both work. */
 static void report_error(const wchar_t *message)
 {
     OutputDebugStringW(message);
-    (void)fprintf(stderr, "Dell backend: %ls\n", message);
+    printf("Dell backend: %ls\n", message);
+    fflush(stdout);
 }
 
 static bool is_dell_machine(void)
@@ -289,40 +319,40 @@ static bool wmi_has_set_method(DkmWmi *w)
     return ok;
 }
 
-static bool put_uint32(IWbemClassObject *object, const wchar_t *name, unsigned value)
+static HRESULT put_uint32(IWbemClassObject *object, const wchar_t *name, unsigned value)
 {
     VARIANT v;
-    bool ok;
+    HRESULT hr;
 
     VariantInit(&v);
     V_VT(&v) = VT_UI4;
     V_UI4(&v) = value;
-    ok = SUCCEEDED(IWbemClassObject_Put(object, name, 0, &v, CIM_UINT32));
+    hr = IWbemClassObject_Put(object, name, 0, &v, CIM_UINT32);
     VariantClear(&v);
-    return ok;
+    return hr;
 }
 
-static bool put_bstr(IWbemClassObject *object, const wchar_t *name, const wchar_t *value)
+static HRESULT put_bstr(IWbemClassObject *object, const wchar_t *name, const wchar_t *value)
 {
     VARIANT v;
-    bool ok;
+    HRESULT hr;
 
     VariantInit(&v);
     V_VT(&v) = VT_BSTR;
     V_BSTR(&v) = SysAllocString(value);
     if (V_BSTR(&v) == NULL) {
-        return false;
+        return E_OUTOFMEMORY;
     }
-    ok = SUCCEEDED(IWbemClassObject_Put(object, name, 0, &v, CIM_STRING));
+    hr = IWbemClassObject_Put(object, name, 0, &v, CIM_STRING);
     VariantClear(&v);
-    return ok;
+    return hr;
 }
 
-static bool put_empty_handle(IWbemClassObject *object)
+static HRESULT put_empty_handle(IWbemClassObject *object)
 {
     SAFEARRAYBOUND bound;
     VARIANT v;
-    bool ok;
+    HRESULT hr;
 
     bound.lLbound = 0;
     bound.cElements = 0;
@@ -330,15 +360,15 @@ static bool put_empty_handle(IWbemClassObject *object)
     V_VT(&v) = VT_ARRAY | VT_UI1;
     V_ARRAY(&v) = SafeArrayCreate(VT_UI1, 1, &bound);
     if (V_ARRAY(&v) == NULL) {
-        return false;
+        return E_OUTOFMEMORY;
     }
-    ok = SUCCEEDED(IWbemClassObject_Put(object, L"SecHandle", 0, &v, CIM_UINT8));
+    hr = IWbemClassObject_Put(object, L"SecHandle", 0, &v, CIM_UINT8);
     VariantClear(&v);
-    return ok;
+    return hr;
 }
 
 /* Invoke-CimMethod -InputObject in PowerShell executes on the *instance* path. */
-static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path)
+static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path, DkmDiag *diag)
 {
     BSTR language = SysAllocString(L"WQL");
     BSTR query = SysAllocString(L"SELECT * FROM BIOSAttributeInterface");
@@ -346,26 +376,38 @@ static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path)
     IWbemClassObject *object = NULL;
     ULONG returned = 0u;
     VARIANT v_path;
+    HRESULT hr;
     bool ok = false;
 
     VariantInit(&v_path);
-    if (language != NULL && query != NULL &&
-        SUCCEEDED(IWbemServices_ExecQuery(w->services, language, query, 0x20L | 0x10L,
-                                          NULL, &enumerator)) &&
-        enumerator != NULL) {
-        if (SUCCEEDED(IEnumWbemClassObject_Next(enumerator, 0xFFFFFFFFL, 1, &object,
-                                                &returned)) &&
-            object != NULL) {
-            if (SUCCEEDED(IWbemClassObject_Get(object, L"__PATH", 0, &v_path, NULL, NULL)) &&
-                V_VT(&v_path) == VT_BSTR && V_BSTR(&v_path) != NULL) {
-                *out_path = SysAllocString(V_BSTR(&v_path));
-                ok = (*out_path != NULL);
-            }
-            IWbemClassObject_Release(object);
-        }
-        IEnumWbemClassObject_Release(enumerator);
+    hr = IWbemServices_ExecQuery(w->services, language, query, 0x20L | 0x10L, NULL,
+                                 &enumerator);
+    diag_add(diag, "ExecQuery(BIOSAttributeInterface): HRESULT=0x%08lx (%ld)\n",
+             (unsigned long)hr, (long)hr);
+    if (FAILED(hr) || enumerator == NULL) {
+        return false;
     }
+
+    hr = IEnumWbemClassObject_Next(enumerator, 0xFFFFFFFFL, 1, &object, &returned);
+    diag_add(diag, "Enum.Next(instance): HRESULT=0x%08lx (%ld) returned=%lu\n",
+             (unsigned long)hr, (long)hr, (unsigned long)returned);
+    if (FAILED(hr) || object == NULL || returned == 0u) {
+        IEnumWbemClassObject_Release(enumerator);
+        return false;
+    }
+
+    hr = IWbemClassObject_Get(object, L"__PATH", 0, &v_path, NULL, NULL);
+    diag_add(diag, "Get(__PATH): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
+    if (SUCCEEDED(hr) && V_VT(&v_path) == VT_BSTR && V_BSTR(&v_path) != NULL) {
+        *out_path = SysAllocString(V_BSTR(&v_path));
+        ok = (*out_path != NULL);
+    } else {
+        diag_add(diag, "Get(__PATH) did not return a BSTR\n");
+    }
+
     VariantClear(&v_path);
+    IWbemClassObject_Release(object);
+    IEnumWbemClassObject_Release(enumerator);
     if (language != NULL) {
         SysFreeString(language);
     }
@@ -375,7 +417,7 @@ static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path)
     return ok;
 }
 
-/* One SetAttribute call. Success is Status == 0 with a successful HRESULT. */
+/* One SetAttribute call. Every step's HRESULT is printed on failure. */
 static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
 {
     BSTR path = NULL;
@@ -386,51 +428,98 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
     IWbemClassObject *in_params = NULL;
     IWbemClassObject *out_params = NULL;
     DkmMethodResult result;
+    DkmDiag diag;
     VARIANT status;
     VARIANT v_return;
     wchar_t message[512];
+    const char *failed_step = "initialization";
     HRESULT hr;
+    bool ok = false;
 
     memset(&result, 0, sizeof(result));
     result.status = -1;
+    memset(&diag, 0, sizeof(diag));
 
     if (method_name == NULL || class_path == NULL) {
+        failed_step = "SysAllocString(method/class name)";
         goto cleanup;
     }
 
-    /* The method signature comes from the class; execution needs the instance path. */
-    if (!get_interface_instance_path(w, &path)) {
+    if (!get_interface_instance_path(w, &path, &diag)) {
+        failed_step = "instance __PATH query";
         goto cleanup;
     }
-    if (FAILED(IWbemServices_GetObject(w->services, class_path, 0, NULL, &class_object,
-                                       NULL)) ||
-        class_object == NULL) {
+
+    hr = IWbemServices_GetObject(w->services, class_path, 0, NULL, &class_object, NULL);
+    diag_add(&diag, "GetObject(BIOSAttributeInterface class): HRESULT=0x%08lx (%ld)\n",
+             (unsigned long)hr, (long)hr);
+    if (FAILED(hr) || class_object == NULL) {
+        failed_step = "GetObject(class)";
         goto cleanup;
     }
-    if (FAILED(IWbemClassObject_GetMethod(class_object, L"SetAttribute", 0, &in_signature,
-                                           NULL)) ||
-        in_signature == NULL) {
+
+    hr = IWbemClassObject_GetMethod(class_object, L"SetAttribute", 0, &in_signature, NULL);
+    diag_add(&diag, "GetMethod(SetAttribute): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
+             (long)hr);
+    if (FAILED(hr) || in_signature == NULL) {
+        failed_step = "GetMethod(SetAttribute)";
         goto cleanup;
     }
-    if (FAILED(IWbemClassObject_SpawnInstance(in_signature, 0, &in_params)) ||
-        in_params == NULL) {
+
+    hr = IWbemClassObject_SpawnInstance(in_signature, 0, &in_params);
+    diag_add(&diag, "SpawnInstance(in params): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
+             (long)hr);
+    if (FAILED(hr) || in_params == NULL) {
+        failed_step = "SpawnInstance";
         goto cleanup;
     }
-    if (!put_uint32(in_params, L"SecType", 0) ||
-        !put_uint32(in_params, L"SecHndCount", 0) ||
-        !put_empty_handle(in_params) ||
-        !put_bstr(in_params, L"AttributeName", name) ||
-        !put_bstr(in_params, L"AttributeValue", value)) {
+
+    hr = put_uint32(in_params, L"SecType", 0);
+    diag_add(&diag, "Put(SecType): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
+    if (FAILED(hr)) {
+        failed_step = "Put(SecType)";
+        goto cleanup;
+    }
+    hr = put_uint32(in_params, L"SecHndCount", 0);
+    diag_add(&diag, "Put(SecHndCount): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
+    if (FAILED(hr)) {
+        failed_step = "Put(SecHndCount)";
+        goto cleanup;
+    }
+    hr = put_empty_handle(in_params);
+    diag_add(&diag, "Put(SecHandle empty UInt8 array): HRESULT=0x%08lx (%ld)\n",
+             (unsigned long)hr, (long)hr);
+    if (FAILED(hr)) {
+        failed_step = "Put(SecHandle)";
+        goto cleanup;
+    }
+    hr = put_bstr(in_params, L"AttributeName", name);
+    diag_add(&diag, "Put(AttributeName): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
+             (long)hr);
+    if (FAILED(hr)) {
+        failed_step = "Put(AttributeName)";
+        goto cleanup;
+    }
+    hr = put_bstr(in_params, L"AttributeValue", value);
+    diag_add(&diag, "Put(AttributeValue): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
+             (long)hr);
+    if (FAILED(hr)) {
+        failed_step = "Put(AttributeValue)";
         goto cleanup;
     }
 
     hr = IWbemServices_ExecMethod(w->services, path, method_name, 0, NULL, in_params,
                                   &out_params, NULL);
     result.hresult = (long)hr;
+    diag_add(&diag, "ExecMethod: HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
+    if (FAILED(hr)) {
+        failed_step = "ExecMethod";
+    }
 
     if (out_params != NULL) {
-        VariantInit(&status);
-        if (SUCCEEDED(IWbemClassObject_Get(out_params, L"Status", 0, &status, NULL, NULL))) {
+        hr = IWbemClassObject_Get(out_params, L"Status", 0, &status, NULL, NULL);
+        diag_add(&diag, "Get(Status): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr, (long)hr);
+        if (SUCCEEDED(hr)) {
             if (V_VT(&status) == VT_I4) {
                 result.status = V_I4(&status);
                 result.has_status = true;
@@ -442,20 +531,21 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
         VariantClear(&status);
 
         /* ReturnValue is a VT_BOOL, not an error code. */
-        VariantInit(&v_return);
-        if (SUCCEEDED(IWbemClassObject_Get(out_params, L"ReturnValue", 0, &v_return,
-                                           NULL, NULL))) {
-            if (V_VT(&v_return) == VT_BOOL) {
-                result.return_value = (V_BOOL(&v_return) != 0) ? 1 : 0;
-                result.has_return_value = true;
-            }
+        hr = IWbemClassObject_Get(out_params, L"ReturnValue", 0, &v_return, NULL, NULL);
+        diag_add(&diag, "Get(ReturnValue): HRESULT=0x%08lx (%ld)\n", (unsigned long)hr,
+                 (long)hr);
+        if (SUCCEEDED(hr) && V_VT(&v_return) == VT_BOOL) {
+            result.return_value = (V_BOOL(&v_return) != 0) ? 1 : 0;
+            result.has_return_value = true;
         }
         VariantClear(&v_return);
+    } else {
+        diag_add(&diag, "ExecMethod returned no out-parameters\n");
     }
 
-    if (!dkm_method_succeeded(&result)) {
-        dkm_method_describe(&result, name, message, 512);
-        report_error(message);
+    ok = dkm_method_succeeded(&result);
+    if (!ok) {
+        failed_step = "result parsing";
     }
 
 cleanup:
@@ -476,7 +566,15 @@ cleanup:
     if (path != NULL) {
         SysFreeString(path);
     }
-    return dkm_method_succeeded(&result);
+
+    if (!ok) {
+        dkm_method_describe(&result, name, message, 512);
+        diag_add(&diag, "Target=%ls Value=%ls\n", name, value);
+        diag_add(&diag, "RESULT: %ls\n", message);
+        diag_add(&diag, "FAILED_STEP=%s\n", failed_step);
+        diag_flush(&diag);
+    }
+    return ok;
 }
 
 static bool parse_percent(const wchar_t *text, int *out)
