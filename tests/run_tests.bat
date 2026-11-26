@@ -23,6 +23,8 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_write_policy.exe tests\test_write_policy.c src\write_policy.c
 if errorlevel 1 exit /b 1
+%CC% %FLAGS% -o test_wmi_result.exe tests\test_wmi_result.c src\backends\result.c
+if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_settings.exe tests\test_settings.c src\settings.c src\model.c
 if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_restore.exe tests\test_restore.c src\restore_policy.c src\backends\controller.c src\backends\null_backend.c src\backends\dell_wmi_backend.c src\backends\result.c src\settings.c src\model.c -lole32 -loleaut32 -luser32 -lshell32 -ladvapi32
@@ -33,6 +35,8 @@ if errorlevel 1 exit /b 1
 test_autostop.exe
 if errorlevel 1 exit /b 1
 test_write_policy.exe
+if errorlevel 1 exit /b 1
+test_wmi_result.exe
 if errorlevel 1 exit /b 1
 test_settings.exe
 if errorlevel 1 exit /b 1

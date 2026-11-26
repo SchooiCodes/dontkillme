@@ -60,6 +60,7 @@ endfunction()
 
 add_dkm_test(test_policy tests/test_policy.c src/policy.c src/model.c)
 add_dkm_test(test_write_policy tests/test_write_policy.c src/write_policy.c)
+add_dkm_test(test_wmi_result tests/test_wmi_result.c src/backends/result.c)
 add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
 add_dkm_test(test_settings tests/test_settings.c src/settings.c src/model.c)
 add_dkm_test(test_restore
