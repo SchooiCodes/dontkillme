@@ -137,8 +137,8 @@ static int run_apply(int start, int stop)
         return 1;
     }
     if (!dkn_controller_set_charge_enabled(controller, false)) {
-        printf("FAILED: BIOS write denied (possible BIOS admin password). "
-               "No setting was changed; notify-only would be used in the app.\n");
+        printf("FAILED: BIOS write failed. See backend diagnostics above for raw "
+               "HRESULT, ReturnValue and Status. Notify-only would be used in the app.\n");
         dkn_controller_destroy(controller);
         return 1;
     }

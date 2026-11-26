@@ -17,6 +17,7 @@
 #include <oleauto.h>
 
 #include "backend.h"
+#include "result.h"
 #include "../settings.h"
 
 /* Well-known WMI GUIDs (wbemuuid.h is not shipped by every MinGW install). */
@@ -374,91 +375,90 @@ static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path)
     return ok;
 }
 
-/* One SetAttribute call. Returns false unless WMI reports Status == 0. */
+/* One SetAttribute call. Success is Status == 0 with a successful HRESULT. */
 static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
 {
     BSTR path = NULL;
     BSTR method_name = SysAllocString(L"SetAttribute");
+    BSTR class_path = SysAllocString(DKM_INTERFACE_CLASS);
     IWbemClassObject *class_object = NULL;
     IWbemClassObject *in_signature = NULL;
     IWbemClassObject *in_params = NULL;
     IWbemClassObject *out_params = NULL;
-    BSTR class_path = SysAllocString(DKM_INTERFACE_CLASS);
+    DkmMethodResult result;
     VARIANT status;
-    bool ok = false;
-    long code = -1;
+    VARIANT v_return;
+    wchar_t message[512];
+    HRESULT hr;
+
+    memset(&result, 0, sizeof(result));
+    result.status = -1;
 
     if (method_name == NULL || class_path == NULL) {
-        if (method_name != NULL) {
-            SysFreeString(method_name);
-        }
-        if (class_path != NULL) {
-            SysFreeString(class_path);
-        }
-        return false;
+        goto cleanup;
     }
 
-    do {
-        /* The method signature comes from the class; execution needs the instance path. */
-        if (!get_interface_instance_path(w, &path)) {
-            break;
-        }
-        if (FAILED(IWbemServices_GetObject(w->services, class_path, 0, NULL, &class_object,
+    /* The method signature comes from the class; execution needs the instance path. */
+    if (!get_interface_instance_path(w, &path)) {
+        goto cleanup;
+    }
+    if (FAILED(IWbemServices_GetObject(w->services, class_path, 0, NULL, &class_object,
+                                       NULL)) ||
+        class_object == NULL) {
+        goto cleanup;
+    }
+    if (FAILED(IWbemClassObject_GetMethod(class_object, L"SetAttribute", 0, &in_signature,
                                            NULL)) ||
-            class_object == NULL) {
-            break;
-        }
-        if (FAILED(IWbemClassObject_GetMethod(class_object, L"SetAttribute", 0, &in_signature,
-                                               NULL)) ||
-            in_signature == NULL) {
-            break;
-        }
-        if (FAILED(IWbemClassObject_SpawnInstance(in_signature, 0, &in_params)) ||
-            in_params == NULL) {
-            break;
-        }
-        if (!put_uint32(in_params, L"SecType", 0) ||
-            !put_uint32(in_params, L"SecHndCount", 0) ||
-            !put_empty_handle(in_params) ||
-            !put_bstr(in_params, L"AttributeName", name) ||
-            !put_bstr(in_params, L"AttributeValue", value)) {
-            break;
-        }
-        if (FAILED(IWbemServices_ExecMethod(w->services, path, method_name, 0, NULL,
-                                            in_params, &out_params, NULL)) ||
-            out_params == NULL) {
-            break;
-        }
+        in_signature == NULL) {
+        goto cleanup;
+    }
+    if (FAILED(IWbemClassObject_SpawnInstance(in_signature, 0, &in_params)) ||
+        in_params == NULL) {
+        goto cleanup;
+    }
+    if (!put_uint32(in_params, L"SecType", 0) ||
+        !put_uint32(in_params, L"SecHndCount", 0) ||
+        !put_empty_handle(in_params) ||
+        !put_bstr(in_params, L"AttributeName", name) ||
+        !put_bstr(in_params, L"AttributeValue", value)) {
+        goto cleanup;
+    }
+
+    hr = IWbemServices_ExecMethod(w->services, path, method_name, 0, NULL, in_params,
+                                  &out_params, NULL);
+    result.hresult = (long)hr;
+
+    if (out_params != NULL) {
         VariantInit(&status);
         if (SUCCEEDED(IWbemClassObject_Get(out_params, L"Status", 0, &status, NULL, NULL))) {
             if (V_VT(&status) == VT_I4) {
-                code = V_I4(&status);
+                result.status = V_I4(&status);
+                result.has_status = true;
             } else if (V_VT(&status) == VT_UI4) {
-                code = (long)V_UI4(&status);
+                result.status = (long)V_UI4(&status);
+                result.has_status = true;
             }
         }
         VariantClear(&status);
-        ok = (code == 0);
-        if (!ok) {
-            wchar_t message[256];
-            if (code == 3) {
-                (void)_snwprintf(message, 256,
-                                 L"BIOS write denied (status 3): a BIOS administrator "
-                                 L"password may be required. No setting was changed; "
-                                 L"falling back to notify-only.");
-            } else if (code == 4) {
-                (void)_snwprintf(message, 256,
-                                 L"BIOS write not supported (status %ld) for %s; no "
-                                 L"setting was changed", code, name);
-            } else {
-                (void)_snwprintf(message, 256,
-                                 L"SetAttribute(%s) failed with status %ld; no setting "
-                                 L"was changed", name, code);
-            }
-            report_error(message);
-        }
-    } while (false);
 
+        /* ReturnValue is a VT_BOOL, not an error code. */
+        VariantInit(&v_return);
+        if (SUCCEEDED(IWbemClassObject_Get(out_params, L"ReturnValue", 0, &v_return,
+                                           NULL, NULL))) {
+            if (V_VT(&v_return) == VT_BOOL) {
+                result.return_value = (V_BOOL(&v_return) != 0) ? 1 : 0;
+                result.has_return_value = true;
+            }
+        }
+        VariantClear(&v_return);
+    }
+
+    if (!dkm_method_succeeded(&result)) {
+        dkm_method_describe(&result, name, message, 512);
+        report_error(message);
+    }
+
+cleanup:
     if (out_params != NULL) {
         IWbemClassObject_Release(out_params);
     }
@@ -476,7 +476,7 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
     if (path != NULL) {
         SysFreeString(path);
     }
-    return ok;
+    return dkm_method_succeeded(&result);
 }
 
 static bool parse_percent(const wchar_t *text, int *out)
