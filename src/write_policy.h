@@ -17,8 +17,14 @@ void dkn_stop_write_init(DknStopWritePolicy *p);
 
 /* True only when a new stop threshold is worth a firmware write. */
 bool dkn_stop_write_should(const DknStopWritePolicy *p, int target_stop, long long day);
-
 void dkn_stop_write_mark(DknStopWritePolicy *p, int target_stop, long long day);
+
+/* Mockable clock: returns a day index. Tests supply a deterministic clock. */
+typedef long long (*DknDayClock)(void *ctx);
+bool dkn_stop_write_should_with_clock(const DknStopWritePolicy *p, int target_stop,
+                                      DknDayClock clock, void *ctx);
+void dkn_stop_write_mark_with_clock(DknStopWritePolicy *p, int target_stop, DknDayClock clock,
+                                    void *ctx);
 int dkn_stop_write_count(const DknStopWritePolicy *p);
 
 #endif /* DKN_WRITE_POLICY_H */

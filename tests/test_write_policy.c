@@ -3,6 +3,15 @@
 
 #include "../src/write_policy.h"
 
+typedef struct {
+    long long day;
+} MockClock;
+
+static long long mock_day(void *ctx)
+{
+    return ((MockClock *)ctx)->day;
+}
+
 static int failures = 0;
 
 static void check(bool cond, const char *label)
@@ -39,6 +48,36 @@ int main(void)
     check(dkn_stop_write_should(&p, 80, 101), "next day: budget resets");
     dkn_stop_write_mark(&p, 80, 101);
     check(dkn_stop_write_count(&p) == 1, "new day count starts at 1");
+
+    /* Deterministic Auto Stop sequence driven by a mock clock. */
+    {
+        static const int decisions[] = {80, 81, 82, 85, 90, 93, 95};
+        size_t i;
+        int writes = 0;
+        MockClock clock;
+        DknStopWritePolicy auto_policy;
+
+        clock.day = 100;
+        dkn_stop_write_init(&auto_policy);
+        printf("\n== Auto Stop decisions with mock clock (day 100) ==\n");
+        for (i = 0u; i < sizeof(decisions) / sizeof(decisions[0]); ++i) {
+            bool write = dkn_stop_write_should_with_clock(&auto_policy, decisions[i], mock_day,
+                                                           &clock);
+            printf("  target=%d write=%s\n", decisions[i], write ? "YES" : "no");
+            if (write) {
+                dkn_stop_write_mark_with_clock(&auto_policy, decisions[i], mock_day, &clock);
+                ++writes;
+            }
+        }
+        check(writes == 4, "only four writes in the mocked day");
+        check(auto_policy.last_stop == 95, "fourth accepted target was 95");
+
+        clock.day = 101;
+        check(dkn_stop_write_should_with_clock(&auto_policy, 85, mock_day, &clock),
+              "mock clock next day resets the budget");
+        dkn_stop_write_mark_with_clock(&auto_policy, 85, mock_day, &clock);
+        check(dkn_stop_write_count(&auto_policy) == 1, "mock next-day count is 1");
+    }
 
     printf("\nRESULT: %s (%d failure(s))\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;

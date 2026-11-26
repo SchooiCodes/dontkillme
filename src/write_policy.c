@@ -37,3 +37,20 @@ int dkn_stop_write_count(const DknStopWritePolicy *p)
 {
     return p->writes_today;
 }
+
+bool dkn_stop_write_should_with_clock(const DknStopWritePolicy *p, int target_stop,
+                                      DknDayClock clock, void *ctx)
+{
+    if (clock == NULL) {
+        return false;
+    }
+    return dkn_stop_write_should(p, target_stop, clock(ctx));
+}
+
+void dkn_stop_write_mark_with_clock(DknStopWritePolicy *p, int target_stop, DknDayClock clock,
+                                    void *ctx)
+{
+    if (clock != NULL) {
+        dkn_stop_write_mark(p, target_stop, clock(ctx));
+    }
+}
