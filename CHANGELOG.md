@@ -4,6 +4,22 @@ All notable changes to this project are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-11-27
+
+### Fixed
+
+- All threshold writes now normalize start into 50–95, stop into 55–100 and
+  enforce a gap of at least 5 before reaching any backend; the reported
+  `start=15 stop=85` log line can no longer occur.
+- Default Level Start is 70 for Dell, and existing configs with `Percent=15`
+  are migrated on load. The tray menu offers only valid percentages for the
+  active backend.
+- Rejection and adjustment balloons/log lines now include attempted and current
+  limits plus the raw Status/HRESULT codes.
+- `test_thresholds` reproduces the bad log case, a gap violation and an
+  out-of-range stop; `--selftest migrate` verifies the migrated write against
+  the independent PowerShell oracle.
+
 ## [0.4.0] - 2026-11-27
 
 ### Verified on hardware

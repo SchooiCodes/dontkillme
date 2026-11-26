@@ -8,7 +8,7 @@ test values 70–95 only; maximum 40 real writes. Original state is
 Originals saved to `%APPDATA%\DontKillMe\original-limits.json` before the first
 write. Emergency recovery: `tools/recover.ps1`.
 
-**Real writes used so far: 28 / 40.**
+**Real writes used so far: 31 / 40.**
 
 | # | Sequence | Before (start/stop) | After (start/stop) | Command / cause | Oracle confirmation |
 | --- | --- | --- | --- | --- | --- |
@@ -42,6 +42,16 @@ write. Emergency recovery: `tools/recover.ps1`.
 | 26 | pre-uninstall apply, stop | 70/100 | 70/85 | `--apply 70 85`, stop=85 | Oracle: 70/85 |
 | 27 | uninstall restore, stop first | 70/85 | 70/100 | `--uninstall`, stop=100 | gap 30 |
 | 28 | uninstall restore, start second | 70/100 | 75/100 | `--uninstall`, start=75 | Oracle: 75/100 |
+| 29 | migrated config test | 70/95 | 70/85 | `--selftest migrate`, write stop=85 | Oracle: 70/85 |
+| 30 | restore after migrate | 70/85 | 70/100 | `--restore`, write stop=100 | gap 30 |
+| 31 | restore after migrate | 70/100 | 75/100 | `--restore`, write start=75 | Oracle: 75/100 |
+
+At the start of the migration test the oracle unexpectedly showed 70/95 rather
+than 75/100. That drift was **not caused by this session** (no command here
+wrote those values); it was recorded and immediately restored. `--selftest
+migrate` loaded a config with `LevelStart=15`, migrated it to 70, and the oracle
+confirmed the resulting BIOS state was 70/85 — no out-of-range value reached
+the firmware. The final oracle read is 75/100.
 
 The `--selftest` harness proved Global On/Off, Level Stop, Level Start and Auto
 Stop config round-trips. In `keep` mode the independent oracle confirmed

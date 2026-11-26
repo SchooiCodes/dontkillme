@@ -16,7 +16,7 @@ libraries and no network access.
 - Tray icon with right-click menu:
   - **Global On/Off** — when Off, restores the original BIOS limit and takes no action.
   - **Level Stop: On/Off** plus percent presets (default 85%).
-  - **Level Start: On/Off** plus percent presets (default 15%).
+  - **Level Start: On/Off** plus percent presets (default 70% on Dell).
   - **Auto Stop: On/Off**.
   - **Start with Windows** (off by default; highest-privilege logon task).
   - **Restore BIOS limit on exit** (off by default).
@@ -107,8 +107,10 @@ or registry charge keys were invented — see [docs/backends.md](docs/backends.m
 3. `cap == 100` means "no limit"; Auto Stop resumes a held charge when an
    unplug is predicted.
 4. Auto Stop warms up over at least 7 unplug events and 7 days.
-5. Dell thresholds are clamped to 50–95 (start) and 55–100 (stop); the app's
-   15% default becomes 50 on Dell hardware.
+5. Every write path normalizes thresholds to 50–95 (start) and 55–100 (stop)
+   with a gap of at least 5; older configs with `LevelStart=15` are migrated to
+   70 on load. The tray menu only offers valid percentages for the active
+   backend, and an adjusted write shows a balloon naming the values used.
 6. With real hardware, the BIOS enforces start/stop hysteresis, so the app does
    not toggle modes on every sample.
 7. Exit does not restore by default — the BIOS keeps enforcing the limit.
