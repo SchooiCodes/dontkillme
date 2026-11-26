@@ -336,31 +336,75 @@ static bool put_empty_handle(IWbemClassObject *object)
     return ok;
 }
 
+/* Invoke-CimMethod -InputObject in PowerShell executes on the *instance* path. */
+static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path)
+{
+    BSTR language = SysAllocString(L"WQL");
+    BSTR query = SysAllocString(L"SELECT * FROM BIOSAttributeInterface");
+    IEnumWbemClassObject *enumerator = NULL;
+    IWbemClassObject *object = NULL;
+    ULONG returned = 0u;
+    VARIANT v_path;
+    bool ok = false;
+
+    VariantInit(&v_path);
+    if (language != NULL && query != NULL &&
+        SUCCEEDED(IWbemServices_ExecQuery(w->services, language, query, 0x20L | 0x10L,
+                                          NULL, &enumerator)) &&
+        enumerator != NULL) {
+        if (SUCCEEDED(IEnumWbemClassObject_Next(enumerator, 0xFFFFFFFFL, 1, &object,
+                                                &returned)) &&
+            object != NULL) {
+            if (SUCCEEDED(IWbemClassObject_Get(object, L"__PATH", 0, &v_path, NULL, NULL)) &&
+                V_VT(&v_path) == VT_BSTR && V_BSTR(&v_path) != NULL) {
+                *out_path = SysAllocString(V_BSTR(&v_path));
+                ok = (*out_path != NULL);
+            }
+            IWbemClassObject_Release(object);
+        }
+        IEnumWbemClassObject_Release(enumerator);
+    }
+    VariantClear(&v_path);
+    if (language != NULL) {
+        SysFreeString(language);
+    }
+    if (query != NULL) {
+        SysFreeString(query);
+    }
+    return ok;
+}
+
 /* One SetAttribute call. Returns false unless WMI reports Status == 0. */
 static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
 {
-    BSTR path = SysAllocString(DKM_INTERFACE_CLASS);
+    BSTR path = NULL;
     BSTR method_name = SysAllocString(L"SetAttribute");
     IWbemClassObject *class_object = NULL;
     IWbemClassObject *in_signature = NULL;
     IWbemClassObject *in_params = NULL;
     IWbemClassObject *out_params = NULL;
+    BSTR class_path = SysAllocString(DKM_INTERFACE_CLASS);
     VARIANT status;
     bool ok = false;
     long code = -1;
 
-    if (path == NULL || method_name == NULL) {
-        if (path != NULL) {
-            SysFreeString(path);
-        }
+    if (method_name == NULL || class_path == NULL) {
         if (method_name != NULL) {
             SysFreeString(method_name);
+        }
+        if (class_path != NULL) {
+            SysFreeString(class_path);
         }
         return false;
     }
 
     do {
-        if (FAILED(IWbemServices_GetObject(w->services, path, 0, NULL, &class_object, NULL)) ||
+        /* The method signature comes from the class; execution needs the instance path. */
+        if (!get_interface_instance_path(w, &path)) {
+            break;
+        }
+        if (FAILED(IWbemServices_GetObject(w->services, class_path, 0, NULL, &class_object,
+                                           NULL)) ||
             class_object == NULL) {
             break;
         }
@@ -427,8 +471,11 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
     if (class_object != NULL) {
         IWbemClassObject_Release(class_object);
     }
+    SysFreeString(class_path);
     SysFreeString(method_name);
-    SysFreeString(path);
+    if (path != NULL) {
+        SysFreeString(path);
+    }
     return ok;
 }
 
