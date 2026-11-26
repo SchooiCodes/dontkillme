@@ -1,3 +1,4 @@
+#include <string.h>
 #include <windows.h>
 
 #include "app.h"
@@ -93,12 +94,24 @@ void dkn_app_refresh(App *app)
     /* A real backend only writes firmware when the computed target is worth it. */
     if (dkn_controller_supported(app->controller)) {
         long long day = dkn_time_epoch(&app->now) / 86400LL;
+        int attempted_start = app->settings.start_pct;
         int target = app->settings.autostop_on ? d.cap_pct : app->settings.stop_pct;
+        DknChargeState current;
+        char codes[256] = "none";
+        wchar_t message[384];
+
+        memset(&current, 0, sizeof(current));
+        (void)dkn_controller_read_state(app->controller, &current);
 
         if (dkn_stop_write_should(&app->stop_write, target, day)) {
             bool ok = dkn_controller_set_thresholds(app->controller, target,
-                                                     app->settings.start_pct) &&
+                                                     attempted_start) &&
                       dkn_controller_set_charge_enabled(app->controller, false);
+            int applied_start = dkn_controller_last_start(app->controller);
+            int applied_stop = dkn_controller_last_stop(app->controller);
+            bool adjusted = dkn_controller_last_adjusted(app->controller);
+
+            (void)dkn_controller_last_codes(app->controller, codes, sizeof(codes));
             if (ok) {
                 dkn_stop_write_mark(&app->stop_write, target, day);
             } else {
@@ -107,8 +120,22 @@ void dkn_app_refresh(App *app)
                 app->hardware_failed = true;
             }
             if (app->log_path[0] != L'\0') {
-                (void)dkn_autostop_log_write(app->log_path, &app->now, app->settings.start_pct,
-                                             target, ok);
+                (void)dkn_autostop_log_write(app->log_path, &app->now, attempted_start, target,
+                                             current.start_pct, current.stop_pct, codes, ok);
+            }
+            if (adjusted) {
+                (void)_snwprintf(message, 384,
+                                 L"Requested start=%d stop=%d; adjusted to start=%d stop=%d "
+                                 L"for this laptop.", attempted_start, target, applied_start,
+                                 applied_stop);
+                dkn_tray_balloon(app, L"Charge limits adjusted", message);
+            }
+            if (!ok) {
+                (void)_snwprintf(message, 384,
+                                 L"Write failed: attempted start=%d stop=%d, current "
+                                 L"start=%d stop=%d. %S", attempted_start, target,
+                                 current.start_pct, current.stop_pct, codes);
+                dkn_tray_balloon(app, L"BIOS write rejected", message);
             }
         }
     }

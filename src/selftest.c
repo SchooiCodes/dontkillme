@@ -66,6 +66,7 @@ int dkn_selftest(const wchar_t *mode)
     DknChargeState state;
     bool keep_limit = mode != NULL && wcscmp(mode, L"keep") == 0;
     bool global_off = mode != NULL && wcscmp(mode, L"globaloff") == 0;
+    bool migrate = mode != NULL && wcscmp(mode, L"migrate") == 0;
 
     printf("Don't Kill Me -- headless tray selftest\n");
     dkn_settings_load(&original);
@@ -74,6 +75,40 @@ int dkn_selftest(const wchar_t *mode)
     if (controller == NULL) {
         printf("Controller unavailable\n");
         return 1;
+    }
+
+    if (migrate) {
+        DknSettings old_config = original;
+
+        old_config.start_pct = 15;
+        old_config.stop_pct = 85;
+        dkn_settings_save(&old_config);
+        memset(&s, 0, sizeof(s));
+        dkn_settings_load(&s);
+        check(s.start_pct == 15, "old config loaded LevelStart=15");
+        check(dkn_settings_migrate_for_backend(&s, dkn_controller_supported(controller)),
+              "old config migrated for Dell backend");
+        check(s.start_pct == 70 && s.stop_pct == 85, "migrated pair is 70/85");
+        dkn_settings_save(&s);
+
+        if (!dkn_controller_supported(controller)) {
+            check(false, "Dell backend active for migration test");
+            dkn_settings_save(&original);
+            dkn_controller_destroy(controller);
+            return 1;
+        }
+        check(dkn_controller_set_thresholds(controller, s.stop_pct, s.start_pct),
+              "normalized thresholds accepted");
+        check(dkn_controller_set_charge_enabled(controller, false), "migrated write succeeded");
+        if (dkn_controller_read_state(controller, &state)) {
+            printf("  BIOS after migration: mode=%s start=%d stop=%d\n", state.mode,
+                   state.start_pct, state.stop_pct);
+            check(state.start_pct == 70 && state.stop_pct == 85, "BIOS holds valid 70/85");
+        }
+        dkn_settings_save(&s); /* leave the migrated, valid config in place */
+        printf("RESULT: %s (%d failure(s))\n", failures == 0 ? "PASS" : "FAIL", failures);
+        dkn_controller_destroy(controller);
+        return failures == 0 ? 0 : 1;
     }
 
     check(toggle_and_verify(&s, FIELD_GLOBAL), "Global On toggle persists");
