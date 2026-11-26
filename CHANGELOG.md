@@ -4,6 +4,26 @@ All notable changes to this project are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-11-27
+
+### Verified on hardware
+
+- `--apply 72 82`, `--apply 80 90` and `--apply 70 85` write the Dell BIOS
+  values; independent PowerShell reads confirmed each result.
+- `--restore` returns to Custom/75/100 and is idempotent. Global Off,
+  `--uninstall` and `--selftest` restore paths confirmed by the same oracle.
+- `Start with Windows` create/query/delete verified with `schtasks /Query`.
+- Both write orders (lowering and raising the start threshold) confirmed with
+  the 5-point gap maintained in every intermediate state.
+
+### Added / Changed
+
+- `--selftest`, `--selftest keep`, `--selftest globaloff` and `--autostart`
+  headless test modes.
+- Mock-clock Auto Stop write-throttle tests.
+- `tools/recover.ps1` and `docs/dev-log.md` with the full 28-write audit trail.
+- README status updated to reflect hardware verification.
+
 ## [0.3.1] - 2026-11-26
 
 ### Fixed
