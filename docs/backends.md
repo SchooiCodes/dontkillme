@@ -183,6 +183,53 @@ WMI permissions:
 
 `--probe` still performs reads only.
 
+### SetAttribute call shape and result parsing (2026-11-26)
+
+A user-reported bug showed that `DontKillMe.exe --apply 70 80` failed with a
+misleading "possible BIOS admin password" message even though the same call
+from elevated PowerShell succeeded (`Status=0`, `ReturnValue=True`). Findings:
+
+**1. ExecMethod must target the instance path, not the class.** The working
+reference call is:
+
+```powershell
+$i = Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName BIOSAttributeInterface
+Invoke-CimMethod -InputObject $i -MethodName SetAttribute -Arguments @{
+  AttributeName='CustomChargeStop'; AttributeValue='100'
+  SecType=[uint32]0; SecHandle=[byte[]]@(); SecHndCount=[uint32]0 }
+```
+
+`Invoke-CimMethod -InputObject` executes against the instance's `__PATH`. The
+C backend previously called `IWbemServices::ExecMethod` with the class name
+`BIOSAttributeInterface` as the object path. It now obtains the single instance
+with `SELECT * FROM BIOSAttributeInterface`, reads `__PATH`, and executes on
+that path. The method signature is still taken from the class object via
+`GetMethod("SetAttribute")`.
+
+**2. Input parameter shapes matter.** `AttributeName` and `AttributeValue` are
+BSTR strings (`AttributeValue='70'`, not a number), `SecType` and `SecHndCount`
+are `VT_UI4` zero, and `SecHandle` is an empty `VT_ARRAY|VT_UI1` SAFEARRAY —
+not `VT_NULL` or `VT_EMPTY`.
+
+**3. Result semantics.** `Status` is the documented SInt32 out-parameter;
+`Status == 0` means success. `ReturnValue` is a VT_BOOL (`True` in the working
+call) and is informational — it is **not** an error code and must not be treated
+as a failure. On any failure the backend now prints the `ExecMethod` HRESULT,
+the method `ReturnValue`, and the `Status` out-parameter, each in hex and
+decimal. Only the documented access-denied code `Status = 3` is described as a
+"possible BIOS administrator password"; every other failure is labelled
+`unknown failure` with the raw codes. No generic "denied" message remains.
+
+**4. Write order.** For `--apply 70 80` from `start=75, stop=100`, start is
+lowered first (`70/100`, gap 30) and stop second (`70/80`, gap 10). When the
+start must be raised, stop is written first. Every individual write is followed
+by a read-back, and a write that would leave `stop - start < 5` is refused
+before it happens.
+
+`tests/test_wmi_result.c` covers the parsing with a mock backend: Status 0 +
+True succeeds, Status 0 + False still succeeds, nonzero Status fails with raw
+codes, and only Status 3 mentions a password.
+
 ### Safety contract
 
 - `detect()` performs reads only (WMI queries and `GetObject`). It never calls

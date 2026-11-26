@@ -4,6 +4,18 @@ All notable changes to this project are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-11-26
+
+### Fixed
+
+- `SetAttribute` now executes on the `BIOSAttributeInterface` instance path
+  instead of the class path, with BSTR string values and an empty UInt8
+  SAFEARRAY handle.
+- Failures report raw HRESULT, ReturnValue and Status in hex and decimal; only
+  documented Status 3 is described as a possible BIOS password.
+- Threshold writes keep the 5-point gap after each step and are read back after
+  every individual write.
+
 ## [0.3.0] - 2026-11-26
 
 ### Added / Changed
