@@ -35,6 +35,8 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_log_policy.exe tests\test_log_policy.c src\log_policy.c src\autostop.c src\model.c
 if errorlevel 1 exit /b 1
+%CC% %FLAGS% -o test_hist_load.exe tests\test_hist_load.c src\autostop.c src\model.c
+if errorlevel 1 exit /b 1
 %CC% %FLAGS% -o test_restore.exe tests\test_restore.c src\restore_policy.c src\backends\controller.c src\backends\null_backend.c src\backends\dell_wmi_backend.c src\backends\result.c src\backends\params.c src\thresholds.c src\settings.c src\model.c -lole32 -loleaut32 -luser32 -lshell32 -ladvapi32
 if errorlevel 1 exit /b 1
 
@@ -55,6 +57,8 @@ if errorlevel 1 exit /b 1
 test_snapshot.exe
 if errorlevel 1 exit /b 1
 test_log_policy.exe
+if errorlevel 1 exit /b 1
+test_hist_load.exe
 if errorlevel 1 exit /b 1
 test_restore.exe
 if errorlevel 1 exit /b 1

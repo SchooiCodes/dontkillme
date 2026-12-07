@@ -72,6 +72,7 @@ add_dkm_test(test_autostop tests/test_autostop.c src/autostop.c src/model.c)
 add_dkm_test(test_settings tests/test_settings.c src/settings.c src/thresholds.c src/model.c)
 add_dkm_test(test_snapshot tests/test_snapshot.c src/snapshot.c src/policy.c src/model.c)
 add_dkm_test(test_log_policy tests/test_log_policy.c src/log_policy.c src/autostop.c src/model.c)
+add_dkm_test(test_hist_load tests/test_hist_load.c src/autostop.c src/model.c)
 add_dkm_test(test_restore
     tests/test_restore.c
     src/restore_policy.c

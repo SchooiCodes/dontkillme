@@ -163,13 +163,12 @@ bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int attempted
     return fclose(f) == 0;
 }
 
-bool dkn_hist_load(DknHist *h, const wchar_t *path)
+static bool hist_load_file(DknHist *h, const wchar_t *path)
 {
     FILE *f;
     char line[256];
     bool any = false;
 
-    dkn_hist_init(h);
     f = _wfopen(path, L"r");
     if (f == NULL) {
         return false;
@@ -198,7 +197,7 @@ bool dkn_hist_load(DknHist *h, const wchar_t *path)
         }
 
         epoch = dkn_time_epoch(&t);
-        if (!any || epoch < h->earliest) {
+        if (h->earliest == 0 || epoch < h->earliest) {
             h->earliest = epoch;
         }
         any = true;
@@ -209,6 +208,29 @@ bool dkn_hist_load(DknHist *h, const wchar_t *path)
     }
 
     (void)fclose(f);
+    return any;
+}
+
+bool dkn_hist_load(DknHist *h, const wchar_t *path)
+{
+    wchar_t rotated[MAX_PATH + 16];
+    bool any = false;
+    int i;
+
+    if (h == NULL || path == NULL) {
+        return false;
+    }
+    dkn_hist_init(h);
+
+    /* Oldest generation first, then .1, then the current file. */
+    for (i = DKN_LOG_KEEP; i >= 1; --i) {
+        if (suffix_path(path, i, rotated, MAX_PATH + 16) && hist_load_file(h, rotated)) {
+            any = true;
+        }
+    }
+    if (hist_load_file(h, path)) {
+        any = true;
+    }
     return any;
 }
 
