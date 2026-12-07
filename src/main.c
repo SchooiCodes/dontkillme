@@ -347,6 +347,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     (void)SetUnhandledExceptionFilter(crash_filter);
 
     dkn_settings_load(&app.settings);
+    app.last_decision.action = DKN_ACT_NONE;
+    app.last_decision.reason = "idle";
+    app.last_decision.cap_pct = app.settings.stop_pct;
     if (dkn_settings_migrate_for_backend(&app.settings,
                                          dkn_controller_supported(app.controller))) {
         dkn_settings_save(&app.settings);
@@ -355,9 +358,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     dkn_restore_policy_init(&app.restore_policy, app.settings.global_on);
     dkn_policy_init(&app.policy);
     dkn_stop_write_init(&app.stop_write);
+    dkn_log_state_init(&app.log_state);
     dkn_hist_init(&app.hist);
-    app.last_sample_epoch = 0;
-    app.have_last_ac = false;
     if (dkn_data_path(app.log_path, MAX_PATH, L"activity.log")) {
         (void)dkn_hist_load(&app.hist, app.log_path);
     } else {
@@ -382,8 +384,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     }
 
     (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
-    /* The BIOS keeps enforcing Custom mode, so leaving it in place is safe. */
-    if (dkn_restore_policy_on_exit(app.settings.restore_on_exit)) {
+    dkn_app_log_marker(&app, "SHUTDOWN");
+    /* Safety: put the original limits back if this run changed them. */
+    if (dkn_restore_policy_on_exit(app.settings.restore_on_exit) ||
+        dkn_restore_policy_on_exit_changed(app.applied_change)) {
         (void)dkn_controller_restore(app.controller);
     }
     g_crash_controller = NULL;

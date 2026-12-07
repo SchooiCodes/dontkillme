@@ -30,33 +30,31 @@ static void apply_decision(App *app, DknDecision d)
     }
 }
 
-static void log_usage(App *app)
+static void log_event(App *app, const char *event)
+{
+    if (app->log_path[0] != L'\0') {
+        (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
+                               app->battery.ac, event);
+    }
+}
+
+static void log_usage(App *app, const DknDecision *d)
 {
     time_t now_epoch = dkn_time_epoch(&app->now);
+    DknLogReason reason;
 
-    /* The 60 s timer drives samples; power broadcasts must not inflate the log. */
-    if (app->last_sample_epoch == 0 || now_epoch - app->last_sample_epoch >= 60) {
-        if (app->log_path[0] != L'\0') {
-            (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
-                                   app->battery.ac, "SAMPLE");
-        }
-        app->last_sample_epoch = now_epoch;
+    if (!app->logged_startup) {
+        app->logged_startup = true;
+        log_event(app, "STARTUP");
     }
 
-    if (app->have_last_ac && app->battery.ac != app->last_ac) {
-        const char *event = app->battery.ac ? "PLUG" : "UNPLUG";
-        if (app->log_path[0] != L'\0') {
-            (void)dkn_autostop_log(app->log_path, &app->now, app->battery.percent,
-                                   app->battery.ac, event);
-        }
-        if (!app->battery.ac) {
-            dkn_hist_add_unplug(&app->hist, &app->now);
-        }
+    reason = dkn_log_next(&app->log_state, &app->battery, d, &app->settings, now_epoch,
+                          DKN_HEARTBEAT_SECS);
+    if (reason == DKN_LOG_UNPLUG) {
+        dkn_hist_add_unplug(&app->hist, &app->now);
     }
-
-    if (app->battery.valid) {
-        app->last_ac = app->battery.ac;
-        app->have_last_ac = true;
+    if (reason != DKN_LOG_NONE) {
+        log_event(app, dkn_log_event_name(reason));
     }
 }
 
@@ -72,6 +70,13 @@ void dkn_app_refresh(App *app)
         (void)dkn_controller_restore(app->controller);
     }
     if (!app->settings.global_on) {
+        /* Mirror the policy's Global Off branch so the tooltip is honest. */
+        app->last_decision.action = DKN_ACT_RESTORE;
+        app->last_decision.reason = "global off";
+        app->last_decision.cap_pct = 100;
+        app->last_decision.notify_unplug = false;
+        app->last_decision.notify_plug = false;
+        dkn_tray_update_tip(app);
         return; /* Global Off: no writes, no notifications, no sampling actions. */
     }
 
@@ -80,8 +85,9 @@ void dkn_app_refresh(App *app)
         app->battery.ac = false;
         app->battery.percent = 0;
     }
+    /* FIX: have_battery must follow the reading, otherwise the tip says "unknown". */
+    app->have_battery = dkn_snapshot_have_battery(&app->battery);
     dkn_time_now(&app->now);
-    log_usage(app);
 
     pred.ready = false;
     pred.unplug_within_2h = false;
@@ -90,6 +96,8 @@ void dkn_app_refresh(App *app)
     }
 
     d = dkn_policy_eval(&app->policy, &app->settings, &app->battery, &pred);
+    app->last_decision = d;
+    log_usage(app, &d);
 
     /* A real backend only writes firmware when the computed target is worth it. */
     if (dkn_controller_supported(app->controller)) {
@@ -118,6 +126,12 @@ void dkn_app_refresh(App *app)
                 /* Fail closed: never retry a denied write with elevated privileges. */
                 dkn_controller_fallback_to_notify(app->controller);
                 app->hardware_failed = true;
+            }
+            app->have_last_write = true;
+            app->last_write_ok = ok;
+            app->last_write_time = app->now;
+            if (ok) {
+                app->applied_change = true;
             }
             if (app->log_path[0] != L'\0') {
                 (void)dkn_autostop_log_write(app->log_path, &app->now, attempted_start, target,
@@ -148,4 +162,32 @@ void dkn_app_refresh(App *app)
                          L"Using notify-only mode.");
     }
     dkn_tray_update_tip(app);
+}
+
+void dkn_app_snapshot(const struct App *app, DknSnapshot *out)
+{
+    DknBackendKind kind = DKN_BACKEND_NONE;
+
+    if (out == NULL) {
+        return;
+    }
+    if (app == NULL) {
+        dkn_snapshot_build(out, NULL, false, NULL, DKN_BACKEND_NONE, false, false, NULL);
+        return;
+    }
+    if (app->controller != NULL) {
+        kind = dkn_controller_supported(app->controller) ? DKN_BACKEND_DELL
+                                                          : DKN_BACKEND_NOTIFY;
+    }
+    dkn_snapshot_build(out, &app->battery, app->have_battery, &app->last_decision, kind,
+                       app->have_last_write, app->last_write_ok, &app->last_write_time);
+}
+
+void dkn_app_log_marker(struct App *app, const char *event)
+{
+    if (app == NULL || event == NULL) {
+        return;
+    }
+    dkn_time_now(&app->now);
+    log_event(app, event);
 }

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
+#include <windows.h>
 
 #define SECONDS_PER_DAY ((time_t)86400)
 #define MIN_UNPLUGS 7u
@@ -73,9 +74,67 @@ void dkn_hist_add_unplug(DknHist *h, const DknTime *t)
     }
 }
 
+static bool suffix_path(const wchar_t *path, int index, wchar_t *out, size_t cap)
+{
+    int n;
+
+    if (path == NULL || out == NULL || cap == 0u) {
+        return false;
+    }
+    n = (index <= 0) ? _snwprintf(out, cap, L"%s", path)
+                     : _snwprintf(out, cap, L"%s.%d", path, index);
+    return n >= 0 && (size_t)n < cap;
+}
+
+bool dkn_log_rotate(const wchar_t *path, unsigned long long max_bytes, int keep)
+{
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    unsigned long long size;
+    wchar_t from[MAX_PATH + 16];
+    wchar_t to[MAX_PATH + 16];
+    int i;
+
+    if (path == NULL) {
+        return false;
+    }
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad)) {
+        DWORD err = GetLastError();
+        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    }
+
+    size = ((unsigned long long)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
+    if (size <= max_bytes) {
+        return true;
+    }
+    if (keep < 1) {
+        keep = 1;
+    }
+
+    /* Drop the oldest, shift .(k-1) -> .k ... .1 -> .2, then current -> .1. */
+    if (!suffix_path(path, keep, to, MAX_PATH + 16)) {
+        return false;
+    }
+    (void)DeleteFileW(to);
+    for (i = keep - 1; i >= 1; --i) {
+        if (!suffix_path(path, i, from, MAX_PATH + 16) ||
+            !suffix_path(path, i + 1, to, MAX_PATH + 16)) {
+            return false;
+        }
+        (void)MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING);
+    }
+    if (!suffix_path(path, 1, to, MAX_PATH + 16)) {
+        return false;
+    }
+    (void)MoveFileExW(path, to, MOVEFILE_REPLACE_EXISTING);
+    return true;
+}
+
 bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac, const char *event)
 {
-    FILE *f = _wfopen(path, L"a");
+    FILE *f;
+
+    (void)dkn_log_rotate(path, DKN_LOG_ROTATE_BYTES, DKN_LOG_KEEP);
+    f = _wfopen(path, L"a");
     if (f == NULL) {
         return false;
     }
@@ -88,7 +147,10 @@ bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int attempted
                             int attempted_stop, int current_start, int current_stop,
                             const char *codes, bool ok)
 {
-    FILE *f = _wfopen(path, L"a");
+    FILE *f;
+
+    (void)dkn_log_rotate(path, DKN_LOG_ROTATE_BYTES, DKN_LOG_KEEP);
+    f = _wfopen(path, L"a");
     if (f == NULL) {
         return false;
     }

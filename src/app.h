@@ -7,9 +7,11 @@
 #include "autostop.h"
 #include "backends/controller.h"
 #include "battery.h"
+#include "log_policy.h"
 #include "model.h"
 #include "policy.h"
 #include "restore_policy.h"
+#include "snapshot.h"
 #include "write_policy.h"
 
 typedef struct App {
@@ -25,11 +27,15 @@ typedef struct App {
     DknStopWritePolicy stop_write;
     DknController *controller;
     bool have_battery;
+    DknDecision last_decision;
+    DknLogState log_state;
+    bool logged_startup;
+    bool applied_change;
+    bool have_last_write;
+    bool last_write_ok;
+    DknTime last_write_time;
     DknHist hist;
     WCHAR log_path[MAX_PATH];
-    time_t last_sample_epoch;
-    bool last_ac;
-    bool have_last_ac;
     bool hardware_failed;
 } App;
 
@@ -38,5 +44,11 @@ typedef struct App {
 
 /* Sample battery, run policy, apply hardware action and refresh the tray. */
 void dkn_app_refresh(struct App *app);
+
+/* Copy current app state for the tooltip or a future UI. */
+void dkn_app_snapshot(const struct App *app, DknSnapshot *out);
+
+/* Append an explicit lifecycle marker (STARTUP/SHUTDOWN/RESUME) to the log. */
+void dkn_app_log_marker(struct App *app, const char *event);
 
 #endif /* DKN_APP_H */

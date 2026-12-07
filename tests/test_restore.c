@@ -68,6 +68,8 @@ int main(void)
 
     check(!dkn_restore_policy_on_exit(false), "default exit: no restore (option off)");
     check(dkn_restore_policy_on_exit(true), "opted-in exit: restore");
+    check(dkn_restore_policy_on_exit_changed(true), "changed run restores on exit");
+    check(!dkn_restore_policy_on_exit_changed(false), "unchanged run keeps BIOS");
     check(restore_calls == 1, "exit decisions do not call the mock directly");
 
     dkn_controller_destroy(controller);

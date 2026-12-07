@@ -210,7 +210,11 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
 
     case WM_POWERBROADCAST:
-        if (wp == PBT_APMPOWERSTATUSCHANGE && app != NULL) {
+        if (app != NULL &&
+            (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)) {
+            dkn_app_log_marker(app, "RESUME");
+            dkn_app_refresh(app);
+        } else if (wp == PBT_APMPOWERSTATUSCHANGE && app != NULL) {
             dkn_app_refresh(app);
         }
         break;
@@ -284,27 +288,17 @@ void dkn_tray_cleanup(struct App *app)
 
 void dkn_tray_update_tip(struct App *app)
 {
-    wchar_t battery_text[32];
+    DknSnapshot snap;
+    wchar_t tip[128];
 
     if (app == NULL || app->hwnd == NULL) {
         return;
     }
 
-    if (!app->have_battery) {
-        (void)_snwprintf(battery_text, 32, L"unknown");
-    } else {
-        (void)_snwprintf(battery_text, 32, L"%d%% (%s)", app->battery.percent,
-                         app->battery.ac ? L"AC" : L"Battery");
-    }
-
-    (void)_snwprintf(app->nid.szTip, 128,
-                     L"Don't Kill Me\nGlobal:%s Stop:%s %d%%\nStart:%s %d%% Auto:%s\n"
-                     L"Battery:%s\nBackend:%S",
-                     app->settings.global_on ? L"On" : L"Off",
-                     app->settings.stop_enabled ? L"On" : L"Off", app->settings.stop_pct,
-                     app->settings.start_enabled ? L"On" : L"Off", app->settings.start_pct,
-                     app->settings.autostop_on ? L"On" : L"Off", battery_text,
-                     dkn_controller_name(app->controller));
+    dkn_app_snapshot(app, &snap);
+    dkn_tooltip_format(tip, 128u, &snap);
+    (void)wcsncpy(app->nid.szTip, tip, 127u);
+    app->nid.szTip[127] = L'\0';
     app->nid.uFlags = NIF_TIP;
     (void)Shell_NotifyIconW(NIM_MODIFY, &app->nid);
     app->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;

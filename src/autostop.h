@@ -7,6 +7,10 @@
 
 #include "model.h"
 
+/* Safety-net rotation: keep the log bounded without losing recent history. */
+#define DKN_LOG_ROTATE_BYTES (512u * 1024u)
+#define DKN_LOG_KEEP 3
+
 #define DKN_HIST_WDAYS 7u
 #define DKN_HIST_HOURS 24u
 #define DKN_HIST_BINS (DKN_HIST_WDAYS * DKN_HIST_HOURS)
@@ -31,6 +35,10 @@ bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac,
 bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int attempted_start,
                             int attempted_stop, int current_start, int current_stop,
                             const char *codes, bool ok);
+
+/* Rotate path -> path.1 -> ... -> path.keep when the file exceeds max_bytes.
+ * Missing files are treated as success; this must never block logging. */
+bool dkn_log_rotate(const wchar_t *path, unsigned long long max_bytes, int keep);
 
 /* Rebuild the histogram from the log; returns false when the file is absent. */
 bool dkn_hist_load(DknHist *h, const wchar_t *path);
