@@ -30,7 +30,6 @@ typedef struct App {
     DknDecision last_decision;
     DknLogState log_state;
     bool logged_startup;
-    bool applied_change;
     bool have_last_write;
     bool last_write_ok;
     DknTime last_write_time;

@@ -17,7 +17,4 @@ bool dkn_restore_policy_should_restore(DknRestorePolicy *p, bool global_on, bool
 /* Exit restores only when the user opted in (default off). */
 bool dkn_restore_policy_on_exit(bool restore_on_exit);
 
-/* Exit safety: a run that wrote thresholds must put the originals back. */
-bool dkn_restore_policy_on_exit_changed(bool applied_change);
-
 #endif /* DKN_RESTORE_POLICY_H */

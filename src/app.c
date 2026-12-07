@@ -130,9 +130,6 @@ void dkn_app_refresh(App *app)
             app->have_last_write = true;
             app->last_write_ok = ok;
             app->last_write_time = app->now;
-            if (ok) {
-                app->applied_change = true;
-            }
             if (app->log_path[0] != L'\0') {
                 (void)dkn_autostop_log_write(app->log_path, &app->now, attempted_start, target,
                                              current.start_pct, current.stop_pct, codes, ok);

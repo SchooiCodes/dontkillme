@@ -385,9 +385,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
 
     (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
     dkn_app_log_marker(&app, "SHUTDOWN");
-    /* Safety: put the original limits back if this run changed them. */
-    if (dkn_restore_policy_on_exit(app.settings.restore_on_exit) ||
-        dkn_restore_policy_on_exit_changed(app.applied_change)) {
+    /* Original behavior: only restore when the user opted in. */
+    if (dkn_restore_policy_on_exit(app.settings.restore_on_exit)) {
         (void)dkn_controller_restore(app.controller);
     }
     g_crash_controller = NULL;
