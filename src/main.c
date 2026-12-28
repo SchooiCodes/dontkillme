@@ -12,8 +12,7 @@
 #include "settings.h"
 #include "tray.h"
 
-static DknController *g_crash_controller = NULL;
-static bool g_restore_on_exit = false;
+static App *g_crash_app = NULL;
 
 static void attach_console(void)
 {
@@ -77,17 +76,24 @@ static int run_probe(void)
 /* Test hook for the Start with Windows logon task. */
 static int run_autostart(const wchar_t *action)
 {
+    bool on = wcscmp(action, L"on") == 0;
+
     attach_console();
-    if (wcscmp(action, L"on") == 0) {
-        printf("Create logon task: %s\n", dkn_autostart_set(true) ? "OK" : "FAILED");
-        return 0;
-    }
-    if (wcscmp(action, L"off") == 0) {
-        printf("Delete logon task: %s\n", dkn_autostart_set(false) ? "OK" : "FAILED");
-        return 0;
+    if (on || wcscmp(action, L"off") == 0) {
+        bool ok = dkn_autostart_set(on);
+        printf("%s logon task: %s\n", on ? "Create" : "Delete", ok ? "OK" : "FAILED");
+        return ok ? 0 : 1;
     }
     printf("Logon task present: %s\n", dkn_autostart_is_enabled() ? "YES" : "NO");
     return 0;
+}
+
+/* False when an original limit is saved but could not be put back. Without a
+ * detected backend the controller has nothing to do, which is not a success then. */
+static bool restore_original(DknController *controller)
+{
+    return dkn_controller_restore(controller) &&
+           (dkn_controller_supported(controller) || !dkn_settings_has_backup());
 }
 
 /* Explicit restore without touching tray settings or local files. */
@@ -95,6 +101,7 @@ static int run_restore(void)
 {
     DknController *controller;
     DknChargeState state;
+    bool ok;
 
     attach_console();
     printf("Don't Kill Me -- restore saved BIOS limit\n");
@@ -107,13 +114,14 @@ static int run_restore(void)
         printf("Before: mode=%s start=%d%% stop=%d%%\n", state.mode, state.start_pct,
                state.stop_pct);
     }
-    printf("Restore: %s\n", dkn_controller_restore(controller) ? "OK" : "FAILED");
+    ok = restore_original(controller);
+    printf("Restore: %s\n", ok ? "OK" : "FAILED");
     if (dkn_controller_read_state(controller, &state)) {
         printf("After:  mode=%s start=%d%% stop=%d%%\n", state.mode, state.start_pct,
                state.stop_pct);
     }
     dkn_controller_destroy(controller);
-    return 0;
+    return ok ? 0 : 1;
 }
 
 /* Elevated, no-tray first test: validate, write, read back, report. */
@@ -180,29 +188,55 @@ static int run_apply(int start, int stop)
     return 0;
 }
 
+/* A running tray app would write its log and settings again after the cleanup. */
+static void close_running_instance(void)
+{
+    HWND hwnd = FindWindowW(DKN_TRAY_CLASS, NULL);
+    DWORD pid = 0;
+    HANDLE process;
+
+    if (hwnd == NULL) {
+        return;
+    }
+    (void)GetWindowThreadProcessId(hwnd, &pid);
+    process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    (void)PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    if (process != NULL) {
+        (void)WaitForSingleObject(process, 15000);
+        CloseHandle(process);
+    }
+}
+
 /* Restore the saved limit before removing local state. */
 static int run_uninstall(void)
 {
+    static const WCHAR *const files[] = {L"config.ini", L"activity.log", L"activity.log.1",
+                                         L"activity.log.2", L"activity.log.3"};
     DknController *controller;
-    WCHAR config[MAX_PATH];
-    WCHAR log[MAX_PATH];
+    WCHAR path[MAX_PATH];
+    bool restored;
+    size_t i;
 
     attach_console();
+    close_running_instance();
     printf("Don't Kill Me -- restoring original charge limit\n");
     controller = dkn_controller_create();
-    if (controller != NULL) {
-        printf("Restore: %s\n", dkn_controller_restore(controller) ? "OK" : "FAILED");
-        dkn_controller_destroy(controller);
-    }
-    if (dkn_data_path(config, MAX_PATH, L"config.ini")) {
-        (void)DeleteFileW(config);
-    }
-    if (dkn_data_path(log, MAX_PATH, L"activity.log")) {
-        (void)DeleteFileW(log);
-    }
+    restored = controller != NULL && restore_original(controller);
+    dkn_controller_destroy(controller);
+    printf("Restore: %s\n", restored ? "OK" : "FAILED");
     printf("Logon task removal: %s\n",
            dkn_autostart_set(false) ? "OK" : "not present or failed");
-    printf("Removed local config.ini and activity.log\n");
+    if (!restored) {
+        /* config.ini holds the only copy of the original limit. */
+        printf("Kept config.ini and logs so --restore can be retried.\n");
+        return 1;
+    }
+    for (i = 0u; i < sizeof(files) / sizeof(files[0]); ++i) {
+        if (dkn_data_path(path, MAX_PATH, files[i])) {
+            (void)DeleteFileW(path);
+        }
+    }
+    printf("Removed local config.ini and activity logs\n");
     return 0;
 }
 
@@ -241,8 +275,8 @@ static bool parse_int(const wchar_t *text, int *out)
 static LONG WINAPI crash_filter(EXCEPTION_POINTERS *exception_info)
 {
     (void)exception_info;
-    if (g_restore_on_exit && g_crash_controller != NULL) {
-        (void)dkn_controller_restore(g_crash_controller);
+    if (g_crash_app != NULL && g_crash_app->settings.restore_on_exit) {
+        (void)dkn_controller_restore(g_crash_app->controller);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -343,7 +377,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
         }
         return 1;
     }
-    g_crash_controller = app.controller;
+    g_crash_app = &app;
     (void)SetUnhandledExceptionFilter(crash_filter);
 
     dkn_settings_load(&app.settings);
@@ -354,7 +388,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
                                          dkn_controller_supported(app.controller))) {
         dkn_settings_save(&app.settings);
     }
-    g_restore_on_exit = app.settings.restore_on_exit;
+    app.autostart_on = dkn_autostart_is_enabled();
     dkn_restore_policy_init(&app.restore_policy, app.settings.global_on);
     dkn_policy_init(&app.policy);
     dkn_stop_write_init(&app.stop_write);
@@ -367,7 +401,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     }
 
     if (!dkn_tray_init(hInst, &app)) {
-        g_crash_controller = NULL;
+        g_crash_app = NULL;
         dkn_controller_destroy(app.controller);
         if (app.single_instance != NULL) {
             CloseHandle(app.single_instance);
@@ -384,12 +418,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd_line, int show_cm
     }
 
     (void)KillTimer(app.hwnd, DKN_SAMPLE_TIMER_ID);
-    dkn_app_log_marker(&app, "SHUTDOWN");
-    /* Original behavior: only restore when the user opted in. */
-    if (dkn_restore_policy_on_exit(app.settings.restore_on_exit)) {
-        (void)dkn_controller_restore(app.controller);
-    }
-    g_crash_controller = NULL;
+    dkn_app_shutdown(&app);
+    g_crash_app = NULL;
     dkn_tray_cleanup(&app);
     dkn_controller_destroy(app.controller);
     if (app.single_instance != NULL) {

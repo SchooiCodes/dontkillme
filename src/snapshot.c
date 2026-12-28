@@ -41,26 +41,29 @@ bool dkn_snapshot_have_battery(const DknBattery *battery)
     return battery != NULL && battery->valid;
 }
 
-static const wchar_t *status_word(const DknSnapshot *snap){
-    if (snap == NULL || !snap->have_battery || !snap->battery.valid) {
-        return L"unknown";
+/* What is happening right now, from Windows' own charging flag. */
+static const wchar_t *status_word(const DknSnapshot *snap)
+{
+    if (!snap->have_battery) {
+        return L"battery unknown";
     }
-    switch (snap->decision_action) {
-    case DKN_ACT_INHIBIT:
-        return L"holding";
-    case DKN_ACT_ALLOW:
-        return L"resuming";
-    case DKN_ACT_RESTORE:
-        return L"off";
-    case DKN_ACT_NONE:
-    default:
-        return L"monitoring";
+    if (!snap->ac_state) {
+        return L"on battery";
     }
+    if (snap->battery.charging) {
+        /* Only the user can stop the charge when there is no hardware control. */
+        return snap->backend_kind == DKN_BACKEND_NOTIFY && snap->cap_pct < 100 &&
+                       snap->battery.percent >= snap->cap_pct
+                   ? L"unplug now"
+                   : L"charging";
+    }
+    return snap->battery.percent >= 100 ? L"full" : L"not charging";
 }
 
 void dkn_tooltip_format(wchar_t *out, size_t cap, const DknSnapshot *snap)
 {
-    const wchar_t *status;
+    wchar_t level[16] = L"";
+    wchar_t limit[32] = L"no limit";
 
     if (out == NULL || cap == 0u) {
         return;
@@ -70,13 +73,15 @@ void dkn_tooltip_format(wchar_t *out, size_t cap, const DknSnapshot *snap)
         return;
     }
 
-    status = status_word(snap);
-    if (!snap->have_battery || !snap->battery.valid) {
-        (void)_snwprintf(out, cap, L"Battery unknown | Stop %d | %s", snap->cap_pct, status);
-    } else {
-        (void)_snwprintf(out, cap, L"%d%% %s | Stop %d | %s", snap->battery.percent,
-                         snap->ac_state ? L"AC" : L"Battery", snap->cap_pct, status);
+    if (snap->have_battery) {
+        (void)_snwprintf(level, 16, L"%d%% ", snap->battery.percent);
     }
+    if (snap->decision_action == DKN_ACT_RESTORE) {
+        (void)_snwprintf(limit, 32, L"protection off");
+    } else if (snap->cap_pct < 100) {
+        (void)_snwprintf(limit, 32, L"limit %d%%", snap->cap_pct);
+    }
+    (void)_snwprintf(out, cap, L"%s%s | %s", level, status_word(snap), limit);
     /* _snwprintf may not terminate on truncation; force it. */
     out[cap - 1u] = L'\0';
 }

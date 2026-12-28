@@ -19,7 +19,20 @@ int main(void)
     DknSettings b;
     int failures = 0;
 
+    WCHAR dir[MAX_PATH];
+    WCHAR path[MAX_PATH];
+
     printf("Settings persistence test\n");
+
+    /* Never touch the real config: it also holds the saved BIOS originals. */
+    if (GetTempPathW(MAX_PATH, path) == 0u) {
+        return 1;
+    }
+    (void)_snwprintf(dir, MAX_PATH, L"%sdknset_%lu", path, (unsigned long)GetCurrentProcessId());
+    if (!CreateDirectoryW(dir, NULL) || !SetEnvironmentVariableW(L"APPDATA", dir)) {
+        printf("cannot create a temporary APPDATA\n");
+        return 1;
+    }
 
     dkn_settings_load(&original);
     a = original;
@@ -56,8 +69,15 @@ int main(void)
     failures += check(dkn_settings_migrate_for_backend(&b, true), "Dell migration reports a change");
     failures += check(b.start_pct == 70 && b.stop_pct == 85, "LevelStart 15 migrates to 70");
 
-    /* Restore whatever the user had before the test. */
-    dkn_settings_save(&original);
+    failures += check(!dkn_settings_has_backup(), "no BIOS backup in a fresh config");
+    (void)dkn_data_path(path, MAX_PATH, L"config.ini");
+    (void)WritePrivateProfileStringW(L"DellBackup", L"Saved", L"1", path);
+    failures += check(dkn_settings_has_backup(), "saved BIOS backup is detected");
+
+    (void)DeleteFileW(path);
+    (void)dkn_app_dir(path, MAX_PATH);
+    (void)RemoveDirectoryW(path);
+    (void)RemoveDirectoryW(dir);
 
     printf("RESULT: %s (%d failure(s))\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;

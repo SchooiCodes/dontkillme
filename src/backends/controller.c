@@ -15,10 +15,8 @@ static const DknBackend *const k_backends[] = {
 
 struct DknController {
     const DknBackend *backend;
+    const DknBackend *detected; /* survives the fallback, so a restore still works */
     bool charge_enabled;
-    int last_start;
-    int last_stop;
-    bool last_adjusted;
 };
 
 DknController *dkn_controller_create(void)
@@ -39,6 +37,7 @@ DknController *dkn_controller_create(void)
     if (c->backend == NULL) {
         c->backend = &dkn_null_backend;
     }
+    c->detected = c->backend;
     c->charge_enabled = true;
     return c;
 }
@@ -52,6 +51,7 @@ DknController *dkn_controller_create_with_backend(const DknBackend *backend)
         return NULL;
     }
     c->backend = backend;
+    c->detected = backend;
     c->charge_enabled = true;
     return c;
 }
@@ -102,26 +102,8 @@ bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct
     }
 
     pair = dkn_thresholds_for_backend(dkn_controller_supported(c), start_pct, stop_pct);
-    c->last_start = pair.start;
-    c->last_stop = pair.stop;
-    c->last_adjusted = pair.adjusted;
     /* Never send a value that was not normalized for the active backend. */
     return c->backend->set_thresholds(pair.stop, pair.start);
-}
-
-int dkn_controller_last_start(const DknController *c)
-{
-    return c != NULL ? c->last_start : 0;
-}
-
-int dkn_controller_last_stop(const DknController *c)
-{
-    return c != NULL ? c->last_stop : 0;
-}
-
-bool dkn_controller_last_adjusted(const DknController *c)
-{
-    return c != NULL && c->last_adjusted;
 }
 
 bool dkn_controller_last_codes(const DknController *c, char *buf, unsigned cap)
@@ -139,10 +121,10 @@ bool dkn_controller_restore(DknController *c)
 {
     bool ok;
 
-    if (c == NULL || c->backend == NULL || c->backend->restore_original == NULL) {
+    if (c == NULL || c->detected == NULL || c->detected->restore_original == NULL) {
         return true;
     }
-    ok = c->backend->restore_original();
+    ok = c->detected->restore_original();
     if (ok) {
         c->charge_enabled = true;
     }

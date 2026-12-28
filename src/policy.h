@@ -16,11 +16,13 @@ typedef struct {
     bool notify_unplug;
     bool notify_plug;
     int cap_pct;
+    int start_pct; /* resume level that goes with cap_pct */
     const char *reason;
 } DknDecision;
 
 typedef struct {
     bool inhibited;
+    bool plug_notified; /* "plug back in" already shown for this discharge */
 } DknPolicy;
 
 void dkn_policy_init(DknPolicy *p);

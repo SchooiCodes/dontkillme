@@ -6,6 +6,8 @@
 
 struct App;
 
+#define DKN_TRAY_CLASS L"DontKillMe_TrayWindow"
+
 bool dkn_tray_init(void *hinst, struct App *app);
 void dkn_tray_cleanup(struct App *app);
 void dkn_tray_update_tip(struct App *app);

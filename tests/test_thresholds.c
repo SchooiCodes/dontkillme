@@ -68,6 +68,9 @@ int main(void)
     check(p.start == 50 && p.stop == 55 && p.adjusted,
           "stop 40 clamped to 55 and gap repaired");
 
+    p = dkn_thresholds_for_backend(true, 54, 55);
+    check(p.start == 50 && p.stop == 55, "gap repair never raises the chosen stop");
+
     p = dkn_thresholds_for_backend(true, 75, 100);
     check(p.start == 75 && p.stop == 100 && !p.adjusted,
           "already-valid 75/100 is untouched");

@@ -143,9 +143,9 @@ bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac, c
     return fclose(f) == 0;
 }
 
-bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int attempted_start,
-                            int attempted_stop, int current_start, int current_stop,
-                            const char *codes, bool ok)
+bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, const DknBattery *b,
+                            int attempted_start, int attempted_stop, int current_start,
+                            int current_stop, const char *codes, bool ok)
 {
     FILE *f;
 
@@ -154,11 +154,11 @@ bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int attempted
     if (f == NULL) {
         return false;
     }
-    (void)fprintf(f, "%04d-%02d-%02dT%02d:%02d:%02d pct=%d ac=1 ev=BIOS_WRITE "
+    (void)fprintf(f, "%04d-%02d-%02dT%02d:%02d:%02d pct=%d ac=%d ev=BIOS_WRITE "
                      "attempted_start=%d attempted_stop=%d current_start=%d current_stop=%d "
                      "codes=%s ok=%d\n",
-                  t->year, t->mon, t->day, t->hour, t->min, t->sec, attempted_stop,
-                  attempted_start, attempted_stop, current_start, current_stop,
+                  t->year, t->mon, t->day, t->hour, t->min, t->sec, b->percent,
+                  b->ac ? 1 : 0, attempted_start, attempted_stop, current_start, current_stop,
                   codes != NULL ? codes : "none", ok ? 1 : 0);
     return fclose(f) == 0;
 }

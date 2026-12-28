@@ -37,7 +37,7 @@ void dkn_snapshot_build(DknSnapshot *out, const DknBattery *battery, bool have_b
 /* The tray's visibility rule: a present, valid battery reading. */
 bool dkn_snapshot_have_battery(const DknBattery *battery);
 
-/* One-line tray tip ("82% AC | Stop 85 | holding"). Always NUL-terminated. */
+/* One-line status ("85% not charging | limit 85%"). Always NUL-terminated. */
 void dkn_tooltip_format(wchar_t *out, size_t cap, const DknSnapshot *snap);
 
 #endif /* DKN_SNAPSHOT_H */

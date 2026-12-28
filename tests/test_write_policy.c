@@ -29,25 +29,31 @@ int main(void)
     printf("Don't Kill Me - firmware write policy harness\n");
     dkn_stop_write_init(&p);
 
-    check(dkn_stop_write_should(&p, 80, 100), "first target writes immediately");
-    dkn_stop_write_mark(&p, 80, 100);
-    check(!dkn_stop_write_should(&p, 80, 100), "same target: no write");
-    check(!dkn_stop_write_should(&p, 82, 100), "2-point change: no write");
-    check(!dkn_stop_write_should(&p, 84, 100), "4-point change: no write");
-    check(dkn_stop_write_should(&p, 85, 100), "5-point change: write allowed");
-    dkn_stop_write_mark(&p, 85, 100);
-    check(!dkn_stop_write_should(&p, 82, 100), "back by 3: no write");
-    check(dkn_stop_write_should(&p, 80, 100), "back by 5: write allowed");
-    dkn_stop_write_mark(&p, 80, 100);
+    check(dkn_stop_write_should(&p, 50, 80, 100), "first target writes immediately");
+    dkn_stop_write_mark(&p, 50, 80, 100);
+    check(!dkn_stop_write_should(&p, 50, 80, 100), "same target: no write");
+    check(!dkn_stop_write_should(&p, 50, 82, 100), "2-point change: no write");
+    check(!dkn_stop_write_should(&p, 50, 84, 100), "4-point change: no write");
+    check(dkn_stop_write_should(&p, 50, 85, 100), "5-point change: write allowed");
+    dkn_stop_write_mark(&p, 50, 85, 100);
+    check(!dkn_stop_write_should(&p, 50, 82, 100), "back by 3: no write");
+    check(dkn_stop_write_should(&p, 50, 80, 100), "back by 5: write allowed");
+    dkn_stop_write_mark(&p, 50, 80, 100);
 
-    check(dkn_stop_write_should(&p, 90, 100), "fourth write allowed");
-    dkn_stop_write_mark(&p, 90, 100);
+    check(dkn_stop_write_should(&p, 50, 90, 100), "fourth write allowed");
+    dkn_stop_write_mark(&p, 50, 90, 100);
     check(dkn_stop_write_count(&p) == 4, "four writes recorded");
-    check(!dkn_stop_write_should(&p, 100, 100), "fifth write same day: blocked");
+    check(!dkn_stop_write_should(&p, 50, 100, 100), "fifth write same day: blocked");
 
-    check(dkn_stop_write_should(&p, 80, 101), "next day: budget resets");
-    dkn_stop_write_mark(&p, 80, 101);
+    check(dkn_stop_write_should(&p, 50, 80, 101), "next day: budget resets");
+    dkn_stop_write_mark(&p, 50, 80, 101);
     check(dkn_stop_write_count(&p) == 1, "new day count starts at 1");
+
+    check(!dkn_stop_write_should(&p, 53, 80, 101), "start moved by 3: no write");
+    check(dkn_stop_write_should(&p, 55, 80, 101), "start moved by 5: write allowed");
+    dkn_stop_write_forget(&p);
+    check(dkn_stop_write_should(&p, 50, 80, 101), "after a restore the same limit is rewritten");
+    check(dkn_stop_write_count(&p) == 1, "restore does not reset the daily budget");
 
     /* Deterministic Auto Stop sequence driven by a mock clock. */
     {
@@ -61,11 +67,11 @@ int main(void)
         dkn_stop_write_init(&auto_policy);
         printf("\n== Auto Stop decisions with mock clock (day 100) ==\n");
         for (i = 0u; i < sizeof(decisions) / sizeof(decisions[0]); ++i) {
-            bool write = dkn_stop_write_should_with_clock(&auto_policy, decisions[i], mock_day,
+            bool write = dkn_stop_write_should_with_clock(&auto_policy, 50, decisions[i], mock_day,
                                                            &clock);
             printf("  target=%d write=%s\n", decisions[i], write ? "YES" : "no");
             if (write) {
-                dkn_stop_write_mark_with_clock(&auto_policy, decisions[i], mock_day, &clock);
+                dkn_stop_write_mark_with_clock(&auto_policy, 50, decisions[i], mock_day, &clock);
                 ++writes;
             }
         }
@@ -73,9 +79,9 @@ int main(void)
         check(auto_policy.last_stop == 95, "fourth accepted target was 95");
 
         clock.day = 101;
-        check(dkn_stop_write_should_with_clock(&auto_policy, 85, mock_day, &clock),
+        check(dkn_stop_write_should_with_clock(&auto_policy, 50, 85, mock_day, &clock),
               "mock clock next day resets the budget");
-        dkn_stop_write_mark_with_clock(&auto_policy, 85, mock_day, &clock);
+        dkn_stop_write_mark_with_clock(&auto_policy, 50, 85, mock_day, &clock);
         check(dkn_stop_write_count(&auto_policy) == 1, "mock next-day count is 1");
     }
 

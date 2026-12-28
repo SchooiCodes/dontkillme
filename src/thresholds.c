@@ -29,13 +29,8 @@ DknThresholdPair dkn_thresholds_for_backend(bool dell_backend, int start, int st
         out.start = clamp_i(start, DELL_START_MIN, DELL_START_MAX);
         out.stop = clamp_i(stop, DELL_STOP_MIN, DELL_STOP_MAX);
         if (out.stop - out.start < DELL_MIN_GAP) {
-            if (out.start - DELL_MIN_GAP >= DELL_START_MIN) {
-                out.start = out.stop - DELL_MIN_GAP;
-            } else if (out.stop + DELL_MIN_GAP <= DELL_STOP_MAX) {
-                out.stop = out.start + DELL_MIN_GAP;
-            } else {
-                out.start = out.stop - DELL_MIN_GAP;
-            }
+            /* DELL_STOP_MIN - DELL_MIN_GAP == DELL_START_MIN: always a legal start. */
+            out.start = out.stop - DELL_MIN_GAP;
         }
     }
 

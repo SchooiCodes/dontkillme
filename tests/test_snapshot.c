@@ -155,7 +155,22 @@ int main(void)
         check(wcslen(buf) < 128u, "tooltip length below 128");
         check(buf[128] == (wchar_t)0xAAAA, "tooltip does not write past cap");
         check(wcsstr(buf, L"82%") != NULL, "tooltip shows real percentage");
-        check(wcsstr(buf, L"AC") != NULL, "tooltip shows AC state");
+        check(wcscmp(buf, L"82% not charging | limit 85%") == 0, "tooltip: held on AC");
+        snap.battery.charging = true;
+        dkn_tooltip_format(buf, 128u, &snap);
+        check(wcscmp(buf, L"82% charging | limit 85%") == 0, "tooltip: charging");
+        snap.battery.percent = 90;
+        snap.backend_kind = DKN_BACKEND_NOTIFY;
+        dkn_tooltip_format(buf, 128u, &snap);
+        check(wcscmp(buf, L"90% unplug now | limit 85%") == 0, "tooltip: notify-only over limit");
+        snap.ac_state = false;
+        snap.cap_pct = 100;
+        dkn_tooltip_format(buf, 128u, &snap);
+        check(wcscmp(buf, L"90% on battery | no limit") == 0, "tooltip: on battery, no limit");
+        snap.have_battery = false;
+        snap.decision_action = DKN_ACT_RESTORE;
+        dkn_tooltip_format(buf, 128u, &snap);
+        check(wcscmp(buf, L"battery unknown | protection off") == 0, "tooltip: off, no battery");
     }
     {
         wchar_t buf[2];

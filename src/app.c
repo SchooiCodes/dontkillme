@@ -1,32 +1,71 @@
+#include <stdio.h>
 #include <string.h>
 #include <windows.h>
 
 #include "app.h"
 #include "policy.h"
-#include "settings.h"
 #include "tray.h"
 
-static void apply_decision(App *app, DknDecision d)
+/* The notify-only backend cannot change hardware, so it instructs the user.
+ * With real hardware the BIOS enforces the written thresholds itself. */
+static void notify_user(App *app, const DknDecision *d)
 {
-    /* DKN_ACT_RESTORE is applied once by the restore policy in dkn_app_refresh. */
-    /* With real hardware the BIOS enforces the written thresholds itself. */
+    if (dkn_controller_supported(app->controller)) {
+        return;
+    }
+    if (d->notify_unplug) {
+        dkn_tray_balloon(app, L"Unplug now",
+                         L"Charge reached the stop level. Unplug to protect the battery.");
+    } else if (d->notify_plug && !app->battery.ac) {
+        dkn_tray_balloon(app, L"Plug back in",
+                         L"Charge dropped to the resume level. Reconnect AC power.");
+    }
+}
 
-    /* The notify-only backend cannot change hardware, so it instructs the user. */
-    if (!dkn_controller_supported(app->controller)) {
-        if (d.action == DKN_ACT_INHIBIT) {
-            (void)dkn_controller_set_charge_enabled(app->controller, false);
-        } else if (d.action == DKN_ACT_ALLOW &&
-                   !dkn_controller_charge_enabled(app->controller)) {
-            (void)dkn_controller_set_charge_enabled(app->controller, true);
-        }
+/* Write the wanted limit to the BIOS, if it changed and the daily budget allows. */
+static void apply_limit(App *app, const DknDecision *d)
+{
+    long long day = dkn_time_epoch(&app->now) / 86400LL;
+    DknChargeState current;
+    char codes[256] = "none";
+    bool ok;
 
-        if (d.notify_unplug) {
-            dkn_tray_balloon(app, L"Unplug now",
-                             L"Charge reached the stop level. Unplug to protect the battery.");
-        } else if (d.notify_plug) {
-            dkn_tray_balloon(app, L"Plug back in",
-                             L"Charge dropped to the resume level. Reconnect AC power.");
-        }
+    app->write_deferred = false;
+    if (!dkn_controller_supported(app->controller) ||
+        !dkn_stop_write_wanted(&app->stop_write, d->start_pct, d->cap_pct)) {
+        return;
+    }
+    if (!dkn_stop_write_should(&app->stop_write, d->start_pct, d->cap_pct, day)) {
+        app->write_deferred = true;
+        return;
+    }
+
+    memset(&current, 0, sizeof(current));
+    (void)dkn_controller_read_state(app->controller, &current);
+    ok = dkn_controller_set_thresholds(app->controller, d->cap_pct, d->start_pct) &&
+         dkn_controller_set_charge_enabled(app->controller, false);
+    (void)dkn_controller_last_codes(app->controller, codes, sizeof(codes));
+
+    app->have_last_write = true;
+    app->last_write_ok = ok;
+    app->last_write_time = app->now;
+    if (app->log_path[0] != L'\0') {
+        (void)dkn_autostop_log_write(app->log_path, &app->now, &app->battery, d->start_pct,
+                                     d->cap_pct, current.start_pct, current.stop_pct, codes, ok);
+    }
+    if (ok) {
+        dkn_stop_write_mark(&app->stop_write, d->start_pct, d->cap_pct, day);
+    } else {
+        wchar_t message[256];
+
+        /* Fail closed: never retry a denied write with elevated privileges. */
+        dkn_controller_fallback_to_notify(app->controller);
+        (void)_snwprintf(message, 256,
+                         L"Could not set the limit to %d%%. Using notifications only until "
+                         L"restart. A BIOS password can cause this; details are in activity.log.",
+                         d->cap_pct);
+        message[255] = L'\0';
+        dkn_tray_balloon(app, L"BIOS write failed", message);
     }
 }
 
@@ -62,30 +101,10 @@ void dkn_app_refresh(App *app)
 {
     DknPrediction pred;
     DknDecision d;
-    bool restored;
-
-    restored = dkn_restore_policy_should_restore(&app->restore_policy, app->settings.global_on,
-                                                 false);
-    if (restored) {
-        (void)dkn_controller_restore(app->controller);
-    }
-    if (!app->settings.global_on) {
-        /* Mirror the policy's Global Off branch so the tooltip is honest. */
-        app->last_decision.action = DKN_ACT_RESTORE;
-        app->last_decision.reason = "global off";
-        app->last_decision.cap_pct = 100;
-        app->last_decision.notify_unplug = false;
-        app->last_decision.notify_plug = false;
-        dkn_tray_update_tip(app);
-        return; /* Global Off: no writes, no notifications, no sampling actions. */
-    }
 
     if (!dkn_battery_read(&app->battery)) {
-        app->battery.valid = false;
-        app->battery.ac = false;
-        app->battery.percent = 0;
+        memset(&app->battery, 0, sizeof(app->battery));
     }
-    /* FIX: have_battery must follow the reading, otherwise the tip says "unknown". */
     app->have_battery = dkn_snapshot_have_battery(&app->battery);
     dkn_time_now(&app->now);
 
@@ -94,69 +113,27 @@ void dkn_app_refresh(App *app)
     if (app->settings.autostop_on) {
         (void)dkn_autostop_predict(&app->hist, &app->now, &pred);
     }
-
     d = dkn_policy_eval(&app->policy, &app->settings, &app->battery, &pred);
     app->last_decision = d;
-    log_usage(app, &d);
 
-    /* A real backend only writes firmware when the computed target is worth it. */
-    if (dkn_controller_supported(app->controller)) {
-        long long day = dkn_time_epoch(&app->now) / 86400LL;
-        int attempted_start = app->settings.start_pct;
-        int target = app->settings.autostop_on ? d.cap_pct : app->settings.stop_pct;
-        DknChargeState current;
-        char codes[256] = "none";
-        wchar_t message[384];
-
-        memset(&current, 0, sizeof(current));
-        (void)dkn_controller_read_state(app->controller, &current);
-
-        if (dkn_stop_write_should(&app->stop_write, target, day)) {
-            bool ok = dkn_controller_set_thresholds(app->controller, target,
-                                                     attempted_start) &&
-                      dkn_controller_set_charge_enabled(app->controller, false);
-            int applied_start = dkn_controller_last_start(app->controller);
-            int applied_stop = dkn_controller_last_stop(app->controller);
-            bool adjusted = dkn_controller_last_adjusted(app->controller);
-
-            (void)dkn_controller_last_codes(app->controller, codes, sizeof(codes));
-            if (ok) {
-                dkn_stop_write_mark(&app->stop_write, target, day);
-            } else {
-                /* Fail closed: never retry a denied write with elevated privileges. */
-                dkn_controller_fallback_to_notify(app->controller);
-                app->hardware_failed = true;
-            }
-            app->have_last_write = true;
-            app->last_write_ok = ok;
-            app->last_write_time = app->now;
-            if (app->log_path[0] != L'\0') {
-                (void)dkn_autostop_log_write(app->log_path, &app->now, attempted_start, target,
-                                             current.start_pct, current.stop_pct, codes, ok);
-            }
-            if (adjusted) {
-                (void)_snwprintf(message, 384,
-                                 L"Requested start=%d stop=%d; adjusted to start=%d stop=%d "
-                                 L"for this laptop.", attempted_start, target, applied_start,
-                                 applied_stop);
-                dkn_tray_balloon(app, L"Charge limits adjusted", message);
-            }
-            if (!ok) {
-                (void)_snwprintf(message, 384,
-                                 L"Write failed: attempted start=%d stop=%d, current "
-                                 L"start=%d stop=%d. %S", attempted_start, target,
-                                 current.start_pct, current.stop_pct, codes);
-                dkn_tray_balloon(app, L"BIOS write rejected", message);
-            }
+    if (dkn_restore_policy_should_restore(&app->restore_policy, app->settings.global_on, false)) {
+        /* Our limit is gone from the BIOS: Global On must write it again. */
+        dkn_stop_write_forget(&app->stop_write);
+        if (!dkn_controller_restore(app->controller)) {
+            dkn_tray_balloon(app, L"Restore failed",
+                             L"The original BIOS charge limit could not be restored. "
+                             L"Run DontKillMe.exe --restore to try again.");
         }
     }
-
-    apply_decision(app, d);
-    if (app->hardware_failed) {
-        app->hardware_failed = false;
-        dkn_tray_balloon(app, L"Hardware control unavailable",
-                         L"The BIOS rejected a write (password or policy). "
-                         L"Using notify-only mode.");
+    if (app->settings.global_on) {
+        log_usage(app, &d);
+        apply_limit(app, &d);
+        notify_user(app, &d);
+    } else {
+        /* Global Off: no writes, notifications or logging. Forget the AC state so an
+         * unplug that happened meanwhile is not logged with the wrong time later. */
+        app->log_state.have_ac = false;
+        app->write_deferred = false;
     }
     dkn_tray_update_tip(app);
 }
@@ -187,4 +164,17 @@ void dkn_app_log_marker(struct App *app, const char *event)
     }
     dkn_time_now(&app->now);
     log_event(app, event);
+}
+
+void dkn_app_shutdown(struct App *app)
+{
+    if (app == NULL || app->shut_down) {
+        return;
+    }
+    app->shut_down = true;
+    dkn_app_log_marker(app, "SHUTDOWN");
+    /* The BIOS keeps enforcing the limit unless the user opted in to a restore. */
+    if (dkn_restore_policy_on_exit(app->settings.restore_on_exit)) {
+        (void)dkn_controller_restore(app->controller);
+    }
 }

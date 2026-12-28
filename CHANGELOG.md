@@ -4,6 +4,39 @@ All notable changes to this project are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-28
+
+Verified with hardware-free tests and a sandboxed tray run; not yet repeated on
+the real BIOS.
+
+### Fixed
+
+- Turning protection off and on again writes the limit to the BIOS again.
+- Level Stop off, Level Start off and Level Start percentages now reach the BIOS.
+- Auto Stop no longer rewrites the BIOS on every plug/unplug, which used up the
+  daily write budget and could leave the limit at 100%. An expected unplug now also
+  raises the start threshold, so charging really resumes.
+- `Start with Windows`: the task starts on battery, survives an unplug and is not
+  stopped after 72 hours. **Tasks created by older versions must be switched off
+  and on once.**
+- The tray icon returns after Explorer restarts, and the app no longer quits when it
+  starts before Explorer.
+- Notify-only mode shows "Plug back in" when the battery drains to Level Start.
+- Global Off, `--restore` and `--uninstall` report a failed restore. After a failed
+  write a restore still reaches the BIOS, and `--uninstall` keeps `config.ini` (the
+  only copy of the original limit) when the restore fails.
+- No write happens unless the original limit was saved first.
+- Uninitialized VARIANTs were cleared when a `SetAttribute` result was unreadable.
+- `Restore BIOS limit on exit` also applies at sign-out and shutdown.
+- `test_settings` no longer writes to the real `config.ini`.
+
+### Changed
+
+- New icons, sharp menus on scaled displays, a status line in the menu, one submenu
+  per level, and left-click support.
+- The tooltip shows the charging state reported by Windows.
+- Idle ticks no longer query the BIOS every minute.
+
 ## [0.4.1] - 2026-11-27
 
 ### Fixed

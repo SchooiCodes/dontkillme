@@ -9,13 +9,18 @@ typedef struct DknBackend {
     bool real_control;
     bool (*detect)(void);
     bool (*set_charge_inhibit)(bool inhibit);
+    /* Optional; NULL means unsupported. */
+    bool (*set_thresholds)(int stop_pct, int start_pct);
+    bool (*restore_original)(void);
+    bool (*read_state)(DknChargeState *out);
+    bool (*last_codes)(char *buf, unsigned cap);
 } DknBackend;
 ```
 
 `ChargeController` (`src/backends/controller.c`) walks the backend list at
 startup and selects the first backend whose `detect()` returns true. The
 notify-only backend is last and always detects, so it is the fallback. The
-tray tooltip shows the selected backend's `name`.
+tray menu shows which kind is active.
 
 ## Included backends
 
@@ -26,7 +31,7 @@ tray tooltip shows the selected backend's `name`.
 
 ## Dell Inspiron 15 3520 — researched interface
 
-**Status: interface documented, model-specific support NOT verified on hardware.**
+**Status: verified on the development machine (see the elevated verification below).**
 `detect()` fails closed unless this exact machine actually exposes and returns
 the attributes below; otherwise the notify-only backend is selected.
 
@@ -293,8 +298,9 @@ prints just `Before:`, `After:` and `RESULT: OK (verified by read-back)`.
 - `detect()` performs reads only (WMI queries and `GetObject`). It never calls
   `SetAttribute`.
 - Before the first write, the current mode/start/stop are saved to
-  `[DellBackup]` in `config.ini`. They are restored on exit, crash (unhandled
-  exception filter), Global Off and `--uninstall`.
+  `[DellBackup]` in `config.ini`; if that fails, nothing is written. They are
+  restored on Global Off, `--restore` and `--uninstall`, and on exit or crash only
+  when `Restore BIOS limit on exit` is on.
 - Thresholds are clamped to the documented Dell ranges and additionally to the
   hard rule 20 ≤ value ≤ 100.
 - Every write is followed by a read-back; a mismatch returns failure and the

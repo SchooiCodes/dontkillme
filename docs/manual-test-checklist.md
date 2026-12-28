@@ -10,13 +10,15 @@ The BIOS is currently restored to `PrimaryBattChargeCfg=Custom`,
 
 ## 1. Tray visuals
 
-- Right-click the tray icon and confirm the menu shows all items:
-  `Global On/Off`, `Level Stop: On/Off` and percent submenu,
-  `Level Start: On/Off` and percent submenu, `Auto Stop: On/Off`,
-  `Start with Windows`, `Restore BIOS limit on exit`, `Exit`.
+- Click the tray icon and confirm the menu shows the status line, `Protection on`,
+  the `Level Stop` and `Level Start` submenus, `Auto Stop`, `Start with Windows`,
+  `Restore BIOS limit on exit` and `Exit`.
+- Restart Explorer and confirm the icon comes back.
+- Switch `Start with Windows` on, sign in on battery power and confirm the app runs
+  and survives plugging and unplugging.
 - Confirm checked states match `%APPDATA%\DontKillMe\config.ini`.
-- Hover the icon and confirm the tooltip shows battery percentage, AC state,
-  all toggles and `Backend: Dell WMI (BIOS attributes)`.
+- Hover the icon and confirm the tooltip shows the battery percentage, charging
+  state and limit.
 - Trigger a threshold balloon (e.g. leave the notify-only backend on a test
   machine) and confirm the "Unplug now" / "Plug back in" pop-ups appear.
 

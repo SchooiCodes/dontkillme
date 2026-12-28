@@ -13,6 +13,8 @@ bool dkn_battery_read(DknBattery *b)
     /* 255 means the OS could not determine the charge level. */
     b->valid = (st.BatteryLifePercent <= 100u);
     b->percent = b->valid ? (int)st.BatteryLifePercent : 0;
+    /* Flag 8 = charging; 255 = unknown status. */
+    b->charging = st.BatteryFlag != 255u && (st.BatteryFlag & 8u) != 0u;
     /* 0 = offline, 1 = online, 255 = unknown. Treat unknown as not charging. */
     b->ac = (st.ACLineStatus == 1u);
     return true;

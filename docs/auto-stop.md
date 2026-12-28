@@ -5,8 +5,9 @@ uses no machine-learning library.
 
 ## Data collected
 
-Every 60 seconds the app samples battery state and appends one line to
-`%APPDATA%\DontKillMe\activity.log`:
+The app checks the battery every 60 seconds. It appends a line to
+`%APPDATA%\DontKillMe\activity.log` when something changes, plus a `SAMPLE` line
+every 12 minutes:
 
 ```
 2026-11-16T08:00:00 pct=85 ac=1 ev=SAMPLE
@@ -14,7 +15,7 @@ Every 60 seconds the app samples battery state and appends one line to
 2026-11-17T09:10:00 pct=30 ac=1 ev=PLUG
 ```
 
-AC transitions are logged immediately in addition to the periodic samples.
+Nothing is logged while protection is off.
 `pct` is the battery percentage; `ac=1` means the adapter is online.
 
 ## Histogram
@@ -47,16 +48,20 @@ The 2-hour window is a fixed constant in `src/autostop.c`.
 
 BIOS attribute writes go to firmware NVRAM, so Auto Stop throttles them:
 
-- `CustomChargeStop` is written only when the computed target differs from the
+- The thresholds are written only when the start or stop target differs from the
   last written value by **at least 5 percentage points**. A smaller difference
   is ignored until it accumulates.
 - At most **4 writes per day** (local-day boundary from the epoch clock); the
   counter resets at the start of the next day.
 - Every attempted write is logged to `activity.log` as an
-  `ev=BIOS_WRITE start=<start> stop=<stop> ok=<0|1>` line, including failures.
+  `ev=BIOS_WRITE attempted_start=<start> attempted_stop=<stop> ... ok=<0|1>` line, including failures.
 - If the BIOS is already in `Custom` mode, the mode is not rewritten.
 
-The same budget applies to manual Level Stop changes. `src/write_policy.c`
+The target does not depend on whether AC is connected, so plugging and unplugging
+costs no writes. When the cap is lifted to 100, the start threshold is raised to 95;
+otherwise the BIOS would not resume charging above the old start level.
+
+The same budget applies to manual changes; a balloon says when one has to wait. `src/write_policy.c`
 holds the pure decision logic and `tests/test_write_policy.c` verifies it.
 
 ## Known limitations
@@ -67,5 +72,4 @@ holds the pure decision logic and `tests/test_write_policy.c` verifies it.
   battery may not reach 100% before the predicted unplug.
 - Clock changes and travel between timezones can distort the histogram because
   hours are recorded in local time.
-- The heuristic never deletes or truncates the log; it grows slowly (about
-  1440 short lines per day of continuous plugging).
+- The log rotates at 512 KB and keeps three older files; older habits are forgotten.

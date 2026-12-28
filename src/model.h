@@ -18,6 +18,7 @@ typedef struct {
     int percent; /* 0..100 */
     bool ac;     /* true when AC line is online */
     bool valid;  /* false when the OS could not read the battery */
+    bool charging; /* Windows reports current flowing into the battery */
 } DknBattery;
 
 /* Mirror of SYSTEMTIME local time; 0=Sunday .. 6=Saturday. */

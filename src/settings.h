@@ -14,6 +14,9 @@ void dkn_settings_save(const DknSettings *s);
 /* Repair an older config (e.g. LevelStart=15) for the selected backend. */
 bool dkn_settings_migrate_for_backend(DknSettings *s, bool dell_backend);
 
+/* True when the original BIOS limit is saved in config.ini ([DellBackup]). */
+bool dkn_settings_has_backup(void);
+
 /* Build the application data directory and a file path inside it. */
 bool dkn_app_dir(WCHAR *out, unsigned cap);
 bool dkn_data_path(WCHAR *out, unsigned cap, const WCHAR *filename);

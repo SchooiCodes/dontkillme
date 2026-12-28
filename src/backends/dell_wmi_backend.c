@@ -21,6 +21,7 @@
 #include "params.h"
 #include "result.h"
 #include "../settings.h"
+#include "../thresholds.h"
 
 /* Well-known WMI GUIDs (wbemuuid.h is not shipped by every MinGW install). */
 static const GUID k_clsid_wbem_locator = {
@@ -35,13 +36,6 @@ static const GUID k_iid_iwbem_locator = {
 #define DKM_START_ATTR L"CustomChargeStart"
 #define DKM_STOP_ATTR L"CustomChargeStop"
 #define DKM_INTERFACE_CLASS L"BIOSAttributeInterface"
-
-/* Dell-documented ranges; the app's 20..100 rule is applied before these. */
-#define DELL_START_MIN 50
-#define DELL_START_MAX 95
-#define DELL_STOP_MIN 55
-#define DELL_STOP_MAX 100
-#define DELL_MIN_GAP 5
 
 typedef struct {
     IWbemLocator *locator;
@@ -62,7 +56,7 @@ typedef struct {
     int stop;
 } DellBackup;
 
-static int g_start = 15;
+static int g_start = 70;
 static int g_stop = 85;
 static DkmMethodResult g_last_result;
 
@@ -400,6 +394,8 @@ static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path, DkmDiag *diag
                                  &enumerator);
     diag_add(diag, "ExecQuery(BIOSAttributeInterface): HRESULT=0x%08lx (%ld)\n",
              (unsigned long)hr, (long)hr);
+    SysFreeString(language);
+    SysFreeString(query);
     if (FAILED(hr) || enumerator == NULL) {
         return false;
     }
@@ -424,12 +420,6 @@ static bool get_interface_instance_path(DkmWmi *w, BSTR *out_path, DkmDiag *diag
     VariantClear(&v_path);
     IWbemClassObject_Release(object);
     IEnumWbemClassObject_Release(enumerator);
-    if (language != NULL) {
-        SysFreeString(language);
-    }
-    if (query != NULL) {
-        SysFreeString(query);
-    }
     return ok;
 }
 
@@ -452,6 +442,8 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
     HRESULT hr;
     bool ok = false;
 
+    VariantInit(&status);
+    VariantInit(&v_return);
     memset(&result, 0, sizeof(result));
     result.status = -1;
     memset(&diag, 0, sizeof(diag));
@@ -540,7 +532,7 @@ static bool wmi_set_attr(DkmWmi *w, const wchar_t *name, const wchar_t *value)
     }
 
     ok = dkm_method_succeeded(&result);
-    if (!ok) {
+    if (!ok && result.hresult >= 0L) {
         failed_step = "result parsing";
     }
 
@@ -658,20 +650,23 @@ static bool load_backup(DellBackup *b)
     return true;
 }
 
-static void write_backup(const DellBackup *b)
+/* Saved=1 goes last, so an interrupted save is never mistaken for a full one. */
+static bool write_backup(const DellBackup *b)
 {
     WCHAR path[MAX_PATH];
     WCHAR value[32];
 
     if (!dkn_data_path(path, MAX_PATH, L"config.ini")) {
-        return;
+        return false;
     }
-    (void)WritePrivateProfileStringW(L"DellBackup", L"Saved", L"1", path);
-    (void)WritePrivateProfileStringW(L"DellBackup", L"Mode", b->mode, path);
     (void)_snwprintf(value, 32, L"%d", b->start);
-    (void)WritePrivateProfileStringW(L"DellBackup", L"Start", value, path);
+    if (!WritePrivateProfileStringW(L"DellBackup", L"Mode", b->mode, path) ||
+        !WritePrivateProfileStringW(L"DellBackup", L"Start", value, path)) {
+        return false;
+    }
     (void)_snwprintf(value, 32, L"%d", b->stop);
-    (void)WritePrivateProfileStringW(L"DellBackup", L"Stop", value, path);
+    return WritePrivateProfileStringW(L"DellBackup", L"Stop", value, path) &&
+           WritePrivateProfileStringW(L"DellBackup", L"Saved", L"1", path);
 }
 
 /* Write thresholds in an order that never violates the 5% gap. */
@@ -776,44 +771,17 @@ static bool verify_state(DkmWmi *w, int expected_start, int expected_stop,
     return true;
 }
 
-static void clamp_for_dell(int *start, int *stop)
-{
-    if (*start < DELL_START_MIN) {
-        *start = DELL_START_MIN;
-    }
-    if (*start > DELL_START_MAX) {
-        *start = DELL_START_MAX;
-    }
-    if (*stop < DELL_STOP_MIN) {
-        *stop = DELL_STOP_MIN;
-    }
-    if (*stop > DELL_STOP_MAX) {
-        *stop = DELL_STOP_MAX;
-    }
-    if (*stop - *start < DELL_MIN_GAP) {
-        if (*start + DELL_MIN_GAP <= DELL_STOP_MAX) {
-            *stop = *start + DELL_MIN_GAP;
-        } else {
-            *start = *stop - DELL_MIN_GAP;
-        }
-    }
-}
-
 /* Apply the stored thresholds and switch the BIOS into Custom mode. */
 static bool apply_limits(void)
 {
     DkmWmi w;
     DknChargeState current;
     DellBackup backup;
-    int start = g_start;
-    int stop = g_stop;
+    DknThresholdPair pair = dkn_thresholds_for_backend(true, g_start, g_stop);
+    int start = pair.start;
+    int stop = pair.stop;
     bool ok;
 
-    clamp_for_dell(&start, &stop);
-    if (start < 20 || start > 100 || stop < 20 || stop > 100 || start >= stop) {
-        report_error(L"Refusing invalid charge thresholds");
-        return false;
-    }
     if (!wmi_connect(&w)) {
         return false;
     }
@@ -828,9 +796,12 @@ static bool apply_limits(void)
             wcsncpy(backup.mode, mode_wide, 63);
             backup.start = current.start_pct;
             backup.stop = current.stop_pct;
-            write_backup(&backup);
+            ok = write_backup(&backup);
+            if (!ok) {
+                report_error(L"Could not save the original limit; nothing was written");
+            }
         }
-        ok = write_thresholds(&w, current.start_pct, start, current.stop_pct, stop);
+        ok = ok && write_thresholds(&w, current.start_pct, start, current.stop_pct, stop);
         /* Avoid a needless NVRAM write when the BIOS is already in Custom mode. */
         if (ok && strcmp(current.mode, "Custom") != 0) {
             ok = wmi_set_attr(&w, DKM_MODE_ATTR, L"Custom");
@@ -861,12 +832,15 @@ static bool dell_restore_original(void)
     DkmWmi w;
     DellBackup backup;
     DknChargeState current;
+    DknThresholdPair pair;
     bool ok;
 
     if (!load_backup(&backup)) {
         return true;
     }
-    clamp_for_dell(&backup.start, &backup.stop);
+    pair = dkn_thresholds_for_backend(true, backup.start, backup.stop);
+    backup.start = pair.start;
+    backup.stop = pair.stop;
     if (!wmi_connect(&w)) {
         return false;
     }

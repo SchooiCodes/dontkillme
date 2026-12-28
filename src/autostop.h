@@ -32,9 +32,9 @@ bool dkn_autostop_log(const wchar_t *path, const DknTime *t, int pct, bool ac,
                       const char *event);
 
 /* Record one firmware threshold write (event BIOS_WRITE) with full context. */
-bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, int attempted_start,
-                            int attempted_stop, int current_start, int current_stop,
-                            const char *codes, bool ok);
+bool dkn_autostop_log_write(const wchar_t *path, const DknTime *t, const DknBattery *b,
+                            int attempted_start, int attempted_stop, int current_start,
+                            int current_stop, const char *codes, bool ok);
 
 /* Rotate path -> path.1 -> ... -> path.keep when the file exceeds max_bytes.
  * Missing files are treated as success; this must never block logging. */

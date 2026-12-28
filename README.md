@@ -13,26 +13,29 @@ libraries and no network access.
 
 ## Features
 
-- Tray icon with right-click menu:
-  - **Global On/Off** — when Off, restores the original BIOS limit and takes no action.
-  - **Level Stop: On/Off** plus percent presets (default 85%).
-  - **Level Start: On/Off** plus percent presets (default 70% on Dell).
-  - **Auto Stop: On/Off**.
+- Tray icon (green = on, grey = off). Left- or right-click opens the menu:
+  - A status line, for example `85% not charging | limit 85%`.
+  - **Protection on** — when off, restores the original BIOS limit and takes no action.
+  - **Level Stop** — Off or a percentage (default 85%). Off removes the limit.
+  - **Level Start** — Off or a percentage (default 70%). Off resumes right below Level Stop.
+  - **Auto Stop**.
   - **Start with Windows** (off by default; highest-privilege logon task).
   - **Restore BIOS limit on exit** (off by default).
   - **Exit**.
 - Level Stop stops charging at X%; Level Start resumes at or below Y%, with
   **Y < X** enforced.
-- Auto Stop logs battery samples every 60 s, learns weekday/hour unplug habits,
-  and throttles firmware writes: at least 5 stop-points of change and at most
-  4 writes per day, each logged as `ev=BIOS_WRITE`.
+- Auto Stop learns weekday/hour unplug habits and charges to 100% shortly before
+  an expected unplug.
+- All firmware writes are throttled: at least 5 points of change and at most
+  4 writes per day, each logged as `ev=BIOS_WRITE`. A manual change over that
+  budget is saved, reported in a balloon and applied the next day.
 - Settings persist in `%APPDATA%\DontKillMe\config.ini`; the activity log is
-  `%APPDATA%\DontKillMe\activity.log`. Original BIOS values are saved to
-  `%APPDATA%\DontKillMe\original-limits.json`.
+  `%APPDATA%\DontKillMe\activity.log`. Original BIOS values are saved in
+  the `[DellBackup]` section of `config.ini` before the first write.
 - Unicode (wide) Win32 APIs are used throughout, so non-ASCII `%APPDATA%` paths
   work.
-- The tray tooltip shows battery percentage, AC state, all toggles and the
-  active backend.
+- The tray tooltip shows the battery percentage, whether Windows reports that it
+  is really charging, and the active limit.
 
 ## CLI
 
@@ -41,7 +44,7 @@ libraries and no network access.
 | `--probe` | Read-only backend detection and current BIOS limit |
 | `--apply <start> <stop>` | Validate, write and read back thresholds (start 50–95, stop 55–100, gap ≥ 5) |
 | `--restore` | Restore the saved original limit (idempotent, no writes if already restored) |
-| `--uninstall` | Restore, delete the logon task, remove `config.ini` and `activity.log` |
+| `--uninstall` | Close the tray app, restore, delete the logon task, remove `config.ini` and the logs. If the restore fails, the files are kept |
 | `--selftest` | Headless tray-setting toggles plus one Level Stop 85 write, then restore |
 | `--selftest keep` | Same, but leaves 70/85 for independent verification |
 | `--selftest globaloff` | Same, but restores through the Global Off path |
@@ -71,9 +74,8 @@ ctest --test-dir build --output-on-failure
 tests\run_tests.bat
 ```
 
-Runs seven hardware-free harnesses: `test_policy`, `test_autostop`,
-`test_settings`, `test_restore`, `test_write_policy`, `test_wmi_result` and
-`test_params`. The mock-clock tests prove the 5-point and
+Runs twelve hardware-free harnesses. `test_app` drives the real refresh loop with
+a fake battery and backend; no test touches the real config. The mock-clock tests prove the 5-point and
 4-writes-per-day Auto Stop throttle. Hardware results are recorded with oracle
 output in [docs/dev-log.md](docs/dev-log.md).
 
@@ -103,18 +105,21 @@ or registry charge keys were invented — see [docs/backends.md](docs/backends.m
 ## Decisions
 
 1. Both `build.bat` and CMake are provided to satisfy both build requests.
-2. Level Start off resumes as soon as the level falls below the active cap.
+2. Level Start off resumes as soon as the level falls below the active cap (on Dell
+   5 points below it, the smallest gap the BIOS accepts).
 3. `cap == 100` means "no limit"; Auto Stop resumes a held charge when an
    unplug is predicted.
 4. Auto Stop warms up over at least 7 unplug events and 7 days.
 5. Every write path normalizes thresholds to 50–95 (start) and 55–100 (stop)
    with a gap of at least 5; older configs with `LevelStart=15` are migrated to
    70 on load. The tray menu only offers valid percentages for the active
-   backend, and an adjusted write shows a balloon naming the values used.
+   backend.
 6. With real hardware, the BIOS enforces start/stop hysteresis, so the app does
    not toggle modes on every sample.
 7. Exit does not restore by default — the BIOS keeps enforcing the limit.
-8. `Start with Windows` uses the built-in `schtasks.exe`, not a new service.
+8. `Start with Windows` uses the built-in `schtasks.exe`, not a new service. The task
+   is created from XML because the `schtasks` defaults do not start on battery and
+   kill the app on unplug.
 
 ## Layout
 
@@ -122,7 +127,7 @@ or registry charge keys were invented — see [docs/backends.md](docs/backends.m
 src/              app, tray, settings, battery, policy, autostop, selftest
 src/backends/     backend interface, controller, null/Dell backends, params, result
 tests/            hardware-free logic tests
-tools/            recover.ps1
+tools/            recover.ps1, make_icons.py
 docs/             auto-stop.md, backends.md, dev-log.md, manual-test-checklist.md
 ```
 

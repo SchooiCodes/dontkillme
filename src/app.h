@@ -35,7 +35,9 @@ typedef struct App {
     DknTime last_write_time;
     DknHist hist;
     WCHAR log_path[MAX_PATH];
-    bool hardware_failed;
+    bool write_deferred; /* a wanted BIOS write is waiting for tomorrow's budget */
+    bool autostart_on;   /* cached: asking schtasks on every click is slow */
+    bool shut_down;
 } App;
 
 #define DKN_SAMPLE_TIMER_ID 1u
@@ -49,5 +51,8 @@ void dkn_app_snapshot(const struct App *app, DknSnapshot *out);
 
 /* Append an explicit lifecycle marker (STARTUP/SHUTDOWN/RESUME) to the log. */
 void dkn_app_log_marker(struct App *app, const char *event);
+
+/* Exit path, also used when Windows ends the session. Runs once. */
+void dkn_app_shutdown(struct App *app);
 
 #endif /* DKN_APP_H */

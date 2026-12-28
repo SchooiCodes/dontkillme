@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(DontKillMe VERSION 0.2.0 LANGUAGES C RC)
+project(DontKillMe VERSION 0.5.0 LANGUAGES C RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -86,3 +86,22 @@ add_dkm_test(test_restore
     src/model.c
 )
 target_link_libraries(test_restore PRIVATE ole32 oleaut32 user32 shell32 advapi32)
+add_dkm_test(test_app
+    tests/test_app.c
+    src/app.c
+    src/policy.c
+    src/restore_policy.c
+    src/write_policy.c
+    src/thresholds.c
+    src/autostop.c
+    src/log_policy.c
+    src/snapshot.c
+    src/settings.c
+    src/model.c
+    src/backends/controller.c
+    src/backends/null_backend.c
+    src/backends/dell_wmi_backend.c
+    src/backends/result.c
+    src/backends/params.c
+)
+target_link_libraries(test_app PRIVATE ole32 oleaut32 user32 shell32 advapi32)

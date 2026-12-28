@@ -30,14 +30,12 @@ bool dkn_controller_set_charge_enabled(DknController *c, bool enabled);
 
 /* Thresholds are normalized for the selected backend before every write. */
 bool dkn_controller_set_thresholds(DknController *c, int stop_pct, int start_pct);
-int dkn_controller_last_start(const DknController *c);
-int dkn_controller_last_stop(const DknController *c);
-bool dkn_controller_last_adjusted(const DknController *c);
 bool dkn_controller_last_codes(const DknController *c, char *buf, unsigned cap);
 bool dkn_controller_restore(DknController *c);
 bool dkn_controller_read_state(DknController *c, DknChargeState *out);
 
-/* Fail closed: stop touching hardware and use the notify-only backend. */
+/* Fail closed: no more limit writes, use the notify-only backend. An explicit
+ * dkn_controller_restore() still reaches the hardware that was detected. */
 void dkn_controller_fallback_to_notify(DknController *c);
 
 /* Read-only probe of every backend, for `--probe`. Changes nothing. */

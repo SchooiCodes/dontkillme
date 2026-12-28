@@ -98,6 +98,14 @@ void dkn_settings_save(const DknSettings *s)
     WritePrivateProfileStringW(L"AutoStop", L"Enabled", value, path);
 }
 
+bool dkn_settings_has_backup(void)
+{
+    WCHAR path[MAX_PATH];
+
+    return dkn_data_path(path, MAX_PATH, L"config.ini") &&
+           GetPrivateProfileIntW(L"DellBackup", L"Saved", 0, path) == 1;
+}
+
 bool dkn_settings_migrate_for_backend(DknSettings *s, bool dell_backend)
 {
     int old_start = s->start_pct;
