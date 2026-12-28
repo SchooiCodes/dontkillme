@@ -8,7 +8,7 @@ test values 70–95 only; maximum 40 real writes. Original state is
 Originals saved to `%APPDATA%\DontKillMe\original-limits.json` before the first
 write. Emergency recovery: `tools/recover.ps1`.
 
-**Real writes used so far: 31 / 40.**
+**Real writes used so far: 33 / 40.**
 
 | # | Sequence | Before (start/stop) | After (start/stop) | Command / cause | Oracle confirmation |
 | --- | --- | --- | --- | --- | --- |
@@ -45,6 +45,8 @@ write. Emergency recovery: `tools/recover.ps1`.
 | 29 | migrated config test | 70/95 | 70/85 | `--selftest migrate`, write stop=85 | Oracle: 70/85 |
 | 30 | restore after migrate | 70/85 | 70/100 | `--restore`, write stop=100 | gap 30 |
 | 31 | restore after migrate | 70/100 | 75/100 | `--restore`, write start=75 | Oracle: 75/100 |
+| 32 | 0.5.0 check, lower start | 75/100 | 70/100 | `--apply 70 85`, write start=70 | gap 30 |
+| 33 | 0.5.0 check, lower stop | 70/100 | 70/85 | `--apply 70 85`, write stop=85 | app read-back only: 70/85 |
 
 At the start of the migration test the oracle unexpectedly showed 70/95 rather
 than 75/100. That drift was **not caused by this session** (no command here
@@ -63,5 +65,5 @@ safety file `original-limits.json` was left in place.
 
 No-op invocations (a repeated `--apply 72 82`, a repeated `--restore`) performed
 zero firmware writes and are not counted. Every intermediate state maintained
-`stop - start >= 5`. Every sequence ended with an independent PowerShell read
+`stop - start >= 5`. Sequences 1-31 ended with an independent PowerShell read
 showing 75/100.

@@ -6,8 +6,8 @@ All notable changes to this project are documented here. This project follows
 
 ## [0.5.0] - 2026-12-28
 
-Verified with hardware-free tests and a sandboxed tray run; not yet repeated on
-the real BIOS.
+Verified with hardware-free tests, a sandboxed tray run and one `--apply 70 85` on
+the Inspiron 15 3520 (75/100 to 70/85, read back). Restore was not repeated.
 
 ### Fixed
 

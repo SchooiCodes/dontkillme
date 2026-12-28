@@ -23,13 +23,18 @@ network access.
 To see what the app finds on yours, run `DontKillMe.exe --probe` from an administrator
 terminal. It only reads.
 
-> **Status of 0.5.0:** the automated tests pass, but this version has not been run
-> against a real BIOS yet. BIOS writes and restores were confirmed on the Inspiron 15
-> 3520 with 0.4.x; see the [development log](docs/dev-log.md).
+> **Status of 0.5.0:** setting the limit was confirmed on the Inspiron 15 3520 by
+> reading it back from the BIOS. Restoring was last confirmed with 0.4.x; see the
+> [development log](docs/dev-log.md).
 
 ## Getting started
 
-There is no prebuilt download yet. You need [MinGW-w64](https://www.mingw-w64.org/)
+Download `DontKillMe.exe` from the
+[latest release](https://github.com/SchooiCodes/dontkillme/releases/latest) and run it.
+There is no installer, so put it in a folder where it can stay. The file is not
+code-signed, so Windows SmartScreen may warn about it.
+
+To build it yourself, you need [MinGW-w64](https://www.mingw-w64.org/)
 (`gcc` and `windres`), for example from `scoop install mingw`.
 
 ```
@@ -75,7 +80,9 @@ limit.
 
 ## Command line
 
-All commands need an administrator terminal.
+All commands need an administrator terminal. PowerShell does not wait for tray programs,
+so the output can appear after the prompt; press Enter to get a clean prompt, or add
+`| Out-Host` to make it wait.
 
 | Command | Effect |
 | --- | --- |
